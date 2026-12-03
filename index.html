@@ -20,6 +20,11 @@
         <a href="#dashboard" class="logo" aria-label="Ir al inicio del CMS">
           <span class="logo-brace">{</span><span class="logo-letters">EG</span><span class="logo-brace">}</span>
         </a>
+        <button type="button" class="dash-sidebar-toggle" id="sidebar-collapse-btn" aria-label="Plegar menú lateral" aria-expanded="true" title="Plegar menú lateral">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M15 18l-6-6 6-6"/>
+          </svg>
+        </button>
       </div>
 
       <p class="dash-section-label">Panel de control</p>
@@ -86,10 +91,17 @@
          ====================================================================== -->
     <div class="dash-main">
       <header class="dash-topbar">
-        <div class="dash-crumbs">
-          CMS &nbsp;/&nbsp; <strong id="dash-crumb">Dashboard</strong>
+        <div class="dash-topbar-left">
+          <button type="button" class="dash-sidebar-expand" id="sidebar-expand-btn" aria-label="Desplegar menú lateral" title="Mostrar menú lateral" hidden>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M9 18l6-6-6-6"/>
+            </svg>
+          </button>
+          <div class="dash-crumbs">
+            CMS &nbsp;/&nbsp; <strong id="dash-crumb">Dashboard</strong>
+          </div>
         </div>
-        <span class="dash-session" id="api-connection-pill">Sincronizando...</span>
+        <button type="button" class="dash-session" id="api-connection-pill" title="Haz clic para verificar la conexión">Sincronizando...</button>
       </header>
 
       <main class="dash-content">
@@ -100,27 +112,14 @@
               Administra tus documentos, revisa su estado y controla el flujo de publicación.
             </p>
           </div>
-          <button type="button" class="btn btn-primary btn-sm" id="header-action-btn">
-            + Nuevo documento
-          </button>
-        </div>
-
-        <div class="dash-tabs" role="tablist" aria-label="Vistas del CMS">
-          <button type="button" class="dash-tab is-active" role="tab" aria-selected="true" data-tab="dashboard">
-            Dashboard
-          </button>
-          <button type="button" class="dash-tab" role="tab" aria-selected="false" data-tab="editor">
-            Editor
-          </button>
-          <button type="button" class="dash-tab" role="tab" aria-selected="false" data-tab="templates">
-            Plantillas
-          </button>
-          <button type="button" class="dash-tab" role="tab" aria-selected="false" data-tab="settings">
-            Configuración
-          </button>
-          <button type="button" class="dash-tab" role="tab" aria-selected="false" data-tab="metrics">
-            Métricas
-          </button>
+          <div class="dash-header-actions">
+            <button type="button" class="btn btn-secondary btn-sm" id="toggle-live-preview-btn" hidden aria-pressed="false">
+              👁️ Vista previa en vivo
+            </button>
+            <button type="button" class="btn btn-primary btn-sm" id="header-action-btn">
+              + Nuevo documento
+            </button>
+          </div>
         </div>
 
         <!-- Banner de error de red / API con botón de reintento -->
@@ -137,6 +136,14 @@
             <div class="table-card-head">
               <h2 class="table-card-title">Documentos del CMS</h2>
               <span class="muted" id="table-summary">0 en total</span>
+            </div>
+
+            <div class="status-filter-pills" id="status-filter-pills" role="group" aria-label="Filtros rápidos por estado">
+              <button type="button" class="status-pill is-active" data-status-filter="TODOS">Todos</button>
+              <button type="button" class="status-pill" data-status-filter="BORRADOR">Borrador</button>
+              <button type="button" class="status-pill" data-status-filter="EN_REVISION">En revisión</button>
+              <button type="button" class="status-pill" data-status-filter="PUBLICADO">Publicado</button>
+              <button type="button" class="status-pill" data-status-filter="ARCHIVADO">Archivado</button>
             </div>
 
             <div class="table-filters">
@@ -164,8 +171,8 @@
               </select>
 
               <select id="table-sort" class="input select select--sm" aria-label="Ordenar por fecha">
-                <option value="recent">Más recientes</option>
-                <option value="oldest">Más antiguos</option>
+                <option value="recent">↓ Más recientes</option>
+                <option value="oldest">↑ Más antiguos</option>
               </select>
             </div>
 
@@ -175,7 +182,11 @@
                   <tr>
                     <th>Documento</th>
                     <th>Categoría</th>
-                    <th>Fecha</th>
+                    <th>
+                      <button type="button" class="th-sort-btn" id="table-sort-btn" title="Cambiar orden por fecha">
+                        Fecha <span id="sort-direction-indicator" aria-hidden="true">↓</span>
+                      </button>
+                    </th>
                     <th>Estado</th>
                     <th>Acciones</th>
                   </tr>
@@ -196,88 +207,165 @@
              VISTA 2: EDITOR DE DOCUMENTOS
              ================================================================== -->
         <section class="tab-panel" id="panel-editor" aria-label="Editor de Documentos" hidden>
-          <div class="composer-card">
-            <div class="composer-head">
-              <div>
-                <h2 class="composer-title" id="editor-heading">Nuevo documento</h2>
-                <p class="composer-sub" id="editor-subheading">Redacta tu borrador, aplica formato y gestiona su estado de publicación.</p>
+          <div class="editor-workspace" id="editor-workspace">
+            <div class="composer-card">
+              <div class="composer-head">
+                <div>
+                  <h2 class="composer-title" id="editor-heading">Nuevo documento</h2>
+                  <p class="composer-sub" id="editor-subheading">Redacta tu borrador, aplica formato y gestiona su estado de publicación.</p>
+                </div>
+                <div class="editor-head-meta">
+                  <span id="editor-status-badge"></span>
+                  <span class="autosave-indicator" id="autosave-indicator" aria-live="polite"></span>
+                </div>
               </div>
-              <div class="editor-head-meta">
-                <span id="editor-status-badge"></span>
-                <span class="autosave-indicator" id="autosave-indicator" aria-live="polite"></span>
+
+              <div class="lock-banner" id="editor-lock-banner" role="note" hidden>
+                <span id="editor-lock-text"></span>
               </div>
-            </div>
 
-            <div class="lock-banner" id="editor-lock-banner" role="note" hidden>
-              <span id="editor-lock-text"></span>
-            </div>
+              <form class="composer-body" id="composer" novalidate>
+                <div class="form-grid-2">
+                  <div class="field">
+                    <label class="label" for="composer-title">Título del documento</label>
+                    <input class="input" id="composer-title" name="title" placeholder="Escribe un título claro y descriptivo..." required>
+                  </div>
+                  <div class="field">
+                    <label class="label" for="editor-template-select">Usar plantilla (opcional)</label>
+                    <select class="input select select--sm" id="editor-template-select">
+                      <option value="">Documento en blanco</option>
+                    </select>
+                  </div>
+                </div>
 
-            <form class="composer-body" id="composer" novalidate>
-              <div class="form-grid-2">
                 <div class="field">
-                  <label class="label" for="composer-title">Título del documento</label>
-                  <input class="input" id="composer-title" name="title" placeholder="Escribe un título claro y descriptivo..." required>
-                </div>
-                <div class="field">
-                  <label class="label" for="editor-template-select">Usar plantilla (opcional)</label>
-                  <select class="input select select--sm" id="editor-template-select">
-                    <option value="">Documento en blanco</option>
-                  </select>
-                </div>
-              </div>
-
-              <div class="field">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px;">
-                  <label class="label" for="composer-content">Contenido</label>
-                  <span class="muted" style="font-size: 0.74rem;">Auto-guardado local activo mientras escribes</span>
-                </div>
-
-                <div class="editor-shell" id="composer-editor-shell">
-                  <div class="editor-header-tabs">
-                    <div class="editor-tab-group">
-                      <button type="button" class="editor-mode-btn is-active" data-editor-mode="write">✏️ Escribir</button>
-                      <button type="button" class="editor-mode-btn" data-editor-mode="preview">👁️ Vista previa</button>
-                    </div>
-                    <button type="button" class="editor-help-toggle" data-toggle-help>💡 Ayuda de formato</button>
+                  <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px;">
+                    <label class="label" for="composer-content">Contenido</label>
+                    <span class="muted" style="font-size: 0.74rem;">Auto-guardado local activo mientras escribes</span>
                   </div>
 
-                  <div class="editor-cheatsheet" hidden>
-                    <div class="cheat-col">
-                      <strong>Encabezados</strong>
-                      <code>## 01. Título</code> (sección)<br>
-                      <code>### Subtítulo</code>
+                  <div class="editor-shell" id="composer-editor-shell">
+                    <div class="editor-header-tabs">
+                      <span class="editor-shell-label">Modo redacción · Markdown</span>
+                      <button type="button" class="editor-help-toggle" data-toggle-help>💡 Ayuda de formato</button>
                     </div>
-                    <div class="cheat-col">
-                      <strong>Texto y notas</strong>
-                      <code>**negrita**</code> · <code>*cursiva*</code><br>
-                      <code>&gt; **LO QUE APRENDÍ:**</code>
+
+                    <div class="editor-cheatsheet" hidden>
+                      <div class="cheat-col">
+                        <strong>Encabezados</strong>
+                        <code>## 01. Título</code> (sección)<br>
+                        <code>### Subtítulo</code>
+                      </div>
+                      <div class="cheat-col">
+                        <strong>Texto y notas</strong>
+                        <code>**negrita**</code> · <code>*cursiva*</code><br>
+                        <code>&gt; **LO QUE APRENDÍ:**</code>
+                      </div>
+                      <div class="cheat-col">
+                        <strong>Código e imágenes</strong>
+                        <code>```js archivo.js</code><br>
+                        <code>![Pie de foto|pos=center,size=60](imagen.png)</code>
+                      </div>
                     </div>
-                    <div class="cheat-col">
-                      <strong>Código e imágenes</strong>
-                      <code>```js archivo.js</code><br>
-                      <code>![Pie de foto](imagen.png)</code>
+
+                    <div class="editor-toolbar">
+                      <button type="button" class="tool-btn" data-tool="h2" title="Título de sección">🔤 Título H2</button>
+                      <button type="button" class="tool-btn" data-tool="h3" title="Subtítulo">📝 Subtítulo H3</button>
+                      <span class="tool-sep"></span>
+                      <button type="button" class="tool-btn tool-btn--bold" data-tool="bold" title="Negrita (Ctrl+B)">B</button>
+                      <button type="button" class="tool-btn tool-btn--italic" data-tool="italic" title="Cursiva (Ctrl+I)">I</button>
+                      <button type="button" class="tool-btn" data-tool="code" title="Bloque de código">💻 Código</button>
+                      <button type="button" class="tool-btn tool-btn--tip" data-tool="tip" title="Recuadro de aprendizaje">💡 Tip</button>
+                      <button type="button" class="tool-btn" data-tool="list" title="Lista">• Lista</button>
+                      <span class="tool-sep"></span>
+                      <div class="tool-dropdown-wrap">
+                        <button type="button" class="tool-btn" id="editor-selection-size-btn" title="Tamaño de texto seleccionado" aria-expanded="false" aria-haspopup="true">
+                          Aa Tamaño ▾
+                        </button>
+                        <div class="tool-dropdown-menu" id="editor-selection-size-menu" hidden>
+                          <button type="button" class="tool-dropdown-item" data-selection-size="pequeno">Pequeño</button>
+                          <button type="button" class="tool-dropdown-item" data-selection-size="normal">Normal</button>
+                          <button type="button" class="tool-dropdown-item" data-selection-size="grande">Grande</button>
+                          <button type="button" class="tool-dropdown-item" data-selection-size="destacado">Destacado</button>
+                        </div>
+                      </div>
+                      <span class="tool-sep"></span>
+                      <select id="editor-font-family" class="tool-select" aria-label="Tipografía del documento" title="Tipografía del documento">
+                        <option value="sans">Sans moderna</option>
+                        <option value="serif">Editorial Serif</option>
+                        <option value="humanist">Humanista</option>
+                        <option value="mono">Técnica Mono</option>
+                      </select>
+                      <div class="tool-size-group" role="group" aria-label="Tamaño base del documento">
+                        <button type="button" class="tool-btn" id="editor-font-dec" title="Reducir tamaño base">A-</button>
+                        <input type="number" id="editor-font-size" class="tool-size-input" min="13" max="26" step="1" value="16" aria-label="Tamaño de letra base (px)">
+                        <span class="tool-size-unit">px</span>
+                        <button type="button" class="tool-btn" id="editor-font-inc" title="Aumentar tamaño base">A+</button>
+                      </div>
+                      <span class="tool-sep"></span>
+                      <button type="button" class="tool-btn tool-btn--image" data-tool="image" title="Insertar imagen en la posición del cursor">
+                        📷 + Insertar imagen aquí
+                      </button>
+                    </div>
+
+                    <div class="editor-drop-wrap" id="editor-drop-wrap">
+                      <textarea class="editor-textarea" id="composer-content" name="content" rows="12" placeholder="Escribe aquí el contenido de tu documento... (puedes pegar o arrastrar imágenes directamente)"></textarea>
+                      <div class="editor-drop-overlay" id="editor-drop-overlay" hidden>Suelta la imagen para elegir posición y tamaño</div>
+                    </div>
+
+                    <!-- Mini-popover para insertar y posicionar imágenes -->
+                    <div class="image-popover" id="image-insert-popover" role="dialog" aria-label="Insertar y posicionar imagen" hidden>
+                      <div class="image-popover-head">
+                        <strong>📷 Insertar imagen</strong>
+                        <button type="button" class="icon-btn" id="img-popover-close" aria-label="Cerrar">✕</button>
+                      </div>
+                      <div class="image-popover-body">
+                        <div class="image-popover-source">
+                          <button type="button" class="btn btn-secondary btn-sm" id="popover-browse-img">📁 Elegir archivo</button>
+                          <input type="file" id="popover-img-file" accept="image/*" class="visually-hidden">
+                          <input type="text" class="input select--sm" id="popover-img-url" placeholder="O pega URL / ruta...">
+                        </div>
+                        <div class="image-popover-preview" id="popover-img-preview" hidden>
+                          <img src="" id="popover-img-tag" alt="Vista previa">
+                        </div>
+                        <input type="text" class="input select--sm" id="popover-img-caption" placeholder="Pie de foto (opcional)">
+
+                        <div class="image-popover-group">
+                          <span class="image-popover-label">Posición</span>
+                          <div class="popover-pills" role="group" aria-label="Posición de la imagen">
+                            <button type="button" class="popover-pill" data-img-pos="left">Izquierda</button>
+                            <button type="button" class="popover-pill is-active" data-img-pos="center">Centro</button>
+                            <button type="button" class="popover-pill" data-img-pos="right">Derecha</button>
+                            <button type="button" class="popover-pill" data-img-pos="full">Ancho completo</button>
+                          </div>
+                        </div>
+
+                        <div class="image-popover-group">
+                          <span class="image-popover-label">Tamaño</span>
+                          <div class="popover-pills" role="group" aria-label="Tamaño de la imagen">
+                            <button type="button" class="popover-pill" data-img-size="35">Chica (35%)</button>
+                            <button type="button" class="popover-pill is-active" data-img-size="60">Mediana (60%)</button>
+                            <button type="button" class="popover-pill" data-img-size="100">Grande (100%)</button>
+                          </div>
+                        </div>
+
+                        <div class="image-popover-foot">
+                          <button type="button" class="btn btn-secondary btn-sm" id="img-popover-cancel">Cancelar</button>
+                          <button type="button" class="btn btn-primary btn-sm" id="img-popover-confirm">Insertar</button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="editor-statusbar" id="editor-statusbar">
+                      <div class="editor-statusbar-metrics">
+                        <span id="editor-word-count">0 palabras</span>
+                        <span aria-hidden="true">·</span>
+                        <span id="editor-read-time">0 min de lectura</span>
+                      </div>
+                      <span class="editor-shortcuts-hint">Ctrl+B · Ctrl+I · Ctrl+S · Ctrl+Z/Y</span>
                     </div>
                   </div>
-
-                  <div class="editor-toolbar">
-                    <button type="button" class="tool-btn" data-tool="h2" title="Título de sección">🔤 Título H2</button>
-                    <button type="button" class="tool-btn" data-tool="h3" title="Subtítulo">📝 Subtítulo H3</button>
-                    <span class="tool-sep"></span>
-                    <button type="button" class="tool-btn tool-btn--bold" data-tool="bold" title="Negrita">B</button>
-                    <button type="button" class="tool-btn tool-btn--italic" data-tool="italic" title="Cursiva">I</button>
-                    <button type="button" class="tool-btn" data-tool="code" title="Bloque de código">💻 Código</button>
-                    <button type="button" class="tool-btn tool-btn--tip" data-tool="tip" title="Recuadro de aprendizaje">💡 Tip</button>
-                    <button type="button" class="tool-btn" data-tool="list" title="Lista">• Lista</button>
-                    <span class="tool-sep"></span>
-                    <button type="button" class="tool-btn tool-btn--image" data-tool="image" title="Insertar imagen en la posición del cursor">
-                      📷 + Insertar imagen aquí
-                    </button>
-                  </div>
-
-                  <textarea class="editor-textarea" id="composer-content" name="content" rows="8" placeholder="Escribe aquí el contenido de tu documento..."></textarea>
-                  <div class="editor-preview prose" id="composer-preview" hidden></div>
                 </div>
-              </div>
 
               <div class="form-grid-2">
                 <div class="field">
@@ -328,6 +416,20 @@
               </div>
             </form>
           </div>
+
+          <aside class="live-preview-pane" id="live-preview-pane" hidden aria-label="Vista previa en vivo">
+            <div class="live-preview-head">
+              <div class="live-preview-head-title">
+                <span class="live-preview-dot" aria-hidden="true"></span>
+                <span>Vista previa en vivo</span>
+              </div>
+              <span class="live-preview-meta" id="live-preview-meta">68ch · Tiempo real</span>
+            </div>
+            <div class="live-preview-scroll">
+              <article class="live-preview-article" id="live-preview-article"></article>
+            </div>
+          </aside>
+        </div>
         </section>
 
         <!-- ==================================================================

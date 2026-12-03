@@ -51,6 +51,15 @@
     metricas: 'metrics',
   };
 
+  const FONT_FAMILIES = {
+    sans: "'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+    serif: "Georgia, 'Merriweather', 'Times New Roman', serif",
+    humanist: "'Segoe UI', Verdana, Geneva, sans-serif",
+    mono: "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+  };
+
+  const SIDEBAR_STORAGE_KEY = 'devblog_sidebar_collapsed';
+
   const state = {
     tab: 'dashboard',
     editingDocId: null,
@@ -59,12 +68,52 @@
     modalPendingImage: '',
     autosaveTimer: null,
     lastRetryFn: null,
+    livePreviewOpen: false,
+    styleConfig: {
+      fontFamily: 'sans',
+      fontSize: 16,
+    },
+    pendingDeleteIds: new Set(),
+    pendingDeleteTimers: new Map(),
   };
 
   const $ = (sel) => document.querySelector(sel);
 
   /* ---------------------------------------------------------------
+   * Sidebar plegable con persistencia en localStorage
+   * ------------------------------------------------------------- */
+  const dashShell = $('.dash-shell');
+  const sidebarCollapseBtn = $('#sidebar-collapse-btn');
+  const sidebarExpandBtn = $('#sidebar-expand-btn');
+
+  function setSidebarCollapsed(collapsed, persist = true) {
+    if (!dashShell) return;
+    dashShell.classList.toggle('is-sidebar-collapsed', collapsed);
+    if (sidebarCollapseBtn) sidebarCollapseBtn.setAttribute('aria-expanded', String(!collapsed));
+    if (sidebarExpandBtn) sidebarExpandBtn.hidden = !collapsed;
+    if (persist) {
+      try {
+        localStorage.setItem(SIDEBAR_STORAGE_KEY, String(collapsed));
+      } catch {
+        // noop
+      }
+    }
+  }
+
+  try {
+    if (localStorage.getItem(SIDEBAR_STORAGE_KEY) === 'true') {
+      setSidebarCollapsed(true, false);
+    }
+  } catch {
+    // noop
+  }
+
+  sidebarCollapseBtn?.addEventListener('click', () => setSidebarCollapsed(true));
+  sidebarExpandBtn?.addEventListener('click', () => setSidebarCollapsed(false));
+
+  /* ---------------------------------------------------------------
    * Deep-linking y sincronización de URL (#vista?param=valor)
+   * Usa history.replaceState para no contaminar el historial Atrás/Adelante
    * ------------------------------------------------------------- */
   function parseHashRoute() {
     const raw = (location.hash || '#dashboard').slice(1);
@@ -91,26 +140,40 @@
   function navigateTo(tab, params = {}) {
     const targetHash = buildHash(tab, params);
     if (location.hash !== targetHash) {
-      location.hash = targetHash;
-    } else {
-      applyRoute(parseHashRoute());
+      history.replaceState(null, '', targetHash);
     }
+    applyRoute(parseHashRoute());
   }
 
-  function updateConnectionPill() {
+  function updateConnectionPill(syncing = false) {
     const pill = $('#api-connection-pill');
     if (!pill) return;
+    pill.classList.remove('is-online', 'is-offline', 'is-syncing');
+    if (syncing) {
+      pill.textContent = 'Sincronizando...';
+      pill.classList.add('is-syncing');
+      pill.title = 'Verificando conexión con la API...';
+      return;
+    }
     const online = Store.isApiOnline();
     if (online === true) {
       pill.textContent = 'API conectada';
-      pill.title = Store.apiUrl;
+      pill.classList.add('is-online');
+      pill.title = `${Store.apiUrl || 'API'} · Haz clic para reintentar`;
     } else if (online === false) {
       pill.textContent = 'Modo local (sin conexión)';
-      pill.title = 'Trabajando con respaldo local hasta reconectar';
+      pill.classList.add('is-offline');
+      pill.title = 'Trabajando con respaldo local · Haz clic para reintentar';
     } else {
       pill.textContent = 'Sincronizando...';
+      pill.classList.add('is-syncing');
     }
   }
+
+  $('#api-connection-pill')?.addEventListener('click', () => {
+    updateConnectionPill(true);
+    refreshFromApi(true);
+  });
 
   function showApiError(error, retryFn) {
     if (!error) return;
@@ -160,6 +223,16 @@
       actionBtn.className = info.headerAction.cls;
     }
 
+    const livePreviewBtn = $('#toggle-live-preview-btn');
+    if (livePreviewBtn) {
+      livePreviewBtn.hidden = state.tab !== 'editor';
+    }
+
+    const dashContent = $('.dash-content');
+    if (dashContent) {
+      dashContent.classList.toggle('is-live-preview-open', state.tab === 'editor' && state.livePreviewOpen);
+    }
+
     document.querySelectorAll('[data-tab]').forEach((el) => {
       const active = el.dataset.tab === state.tab;
       el.classList.toggle('is-active', active);
@@ -178,6 +251,18 @@
   }
 
   window.addEventListener('hashchange', () => applyRoute(parseHashRoute()));
+
+  document.addEventListener('click', (e) => {
+    const link = e.target.closest('a[href^="#"]');
+    if (!link) return;
+    const href = link.getAttribute('href');
+    if (!href || href === '#') return;
+    e.preventDefault();
+    if (location.hash !== href) {
+      history.replaceState(null, '', href);
+    }
+    applyRoute(parseHashRoute());
+  });
 
   document.querySelectorAll('[data-tab]').forEach((btn) => {
     btn.addEventListener('click', (e) => {
@@ -208,6 +293,45 @@
   let activeTextareaForModal = null;
   let savedCursorPos = null;
 
+  const undoHistory = {
+    stack: [''],
+    index: 0,
+    ignoreInput: false,
+    reset(initialValue = '') {
+      this.stack = [String(initialValue)];
+      this.index = 0;
+    },
+    push(val) {
+      if (this.ignoreInput) return;
+      if (this.stack[this.index] === val) return;
+      this.stack = this.stack.slice(0, this.index + 1);
+      this.stack.push(val);
+      if (this.stack.length > 100) {
+        this.stack.shift();
+      } else {
+        this.index += 1;
+      }
+    },
+    undo(textarea) {
+      if (!textarea || this.index <= 0) return false;
+      this.index -= 1;
+      this.ignoreInput = true;
+      textarea.value = this.stack[this.index];
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      this.ignoreInput = false;
+      return true;
+    },
+    redo(textarea) {
+      if (!textarea || this.index >= this.stack.length - 1) return false;
+      this.index += 1;
+      this.ignoreInput = true;
+      textarea.value = this.stack[this.index];
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      this.ignoreInput = false;
+      return true;
+    },
+  };
+
   function insertFormatting(textarea, prefix, suffix, defaultText) {
     if (!textarea || textarea.disabled) return;
     textarea.focus();
@@ -230,37 +354,134 @@
     textarea.dispatchEvent(new Event('input', { bubbles: true }));
   }
 
+  function updateEditorMetrics() {
+    const tx = $('#composer-content');
+    const wordEl = $('#editor-word-count');
+    const readEl = $('#editor-read-time');
+    if (!tx || !wordEl || !readEl) return;
+    const text = tx.value.trim();
+    const words = text ? text.split(/\s+/).length : 0;
+    const mins = words === 0 ? 0 : Math.max(1, Math.ceil(words / 200));
+    wordEl.textContent = `${words} ${words === 1 ? 'palabra' : 'palabras'}`;
+    readEl.textContent = `${mins} min de lectura`;
+  }
+
+  function clampFontSize(val) {
+    const n = parseInt(val, 10);
+    if (Number.isNaN(n)) return 16;
+    return Math.min(26, Math.max(13, n));
+  }
+
+  function applyEditorTypography() {
+    const tx = $('#composer-content');
+    const fontSelect = $('#editor-font-family');
+    const sizeInput = $('#editor-font-size');
+    const familyKey = FONT_FAMILIES[state.styleConfig.fontFamily] ? state.styleConfig.fontFamily : 'sans';
+    const fontSize = clampFontSize(state.styleConfig.fontSize);
+
+    state.styleConfig.fontFamily = familyKey;
+    state.styleConfig.fontSize = fontSize;
+
+    if (fontSelect) fontSelect.value = familyKey;
+    if (sizeInput) sizeInput.value = String(fontSize);
+
+    const stack = FONT_FAMILIES[familyKey];
+    if (tx) {
+      tx.style.fontFamily = stack;
+      tx.style.fontSize = `${fontSize}px`;
+    }
+
+    const previewArticle = $('#live-preview-article');
+    if (previewArticle) {
+      previewArticle.style.setProperty('--doc-font-family', stack);
+      previewArticle.style.setProperty('--doc-font-size', `${fontSize}px`);
+    }
+  }
+
+  function updateLivePreview() {
+    const pane = $('#live-preview-pane');
+    const article = $('#live-preview-article');
+    if (!pane || !article || !state.livePreviewOpen) return;
+
+    const titleEl = $('#composer-title');
+    const contentEl = $('#composer-content');
+    const kindEl = $('#composer-kind');
+    const layoutEl = $('#composer-layout');
+
+    const title = titleEl?.value.trim() || 'Documento sin título';
+    const content = contentEl?.value.trim() || '';
+    const kind = kindEl?.value || 'Proyecto';
+    const layout = layoutEl?.value || 'side';
+    const tags = composerTags ? composerTags.get() : [];
+
+    const rawUrl = imageInput?.value.trim() || '';
+    const cover = state.composerImage || (rawUrl && !rawUrl.startsWith('Imagen cargada:') ? rawUrl : '');
+
+    const md = window.DevBlog?.Markdown || window.Markdown;
+    const renderedBody = content && md
+      ? md.render(content).html
+      : '<p class="muted">Empieza a escribir en el editor para ver tu documento en tiempo real...</p>';
+
+    const coverHtml = cover
+      ? `<div class="live-preview-cover live-preview-cover--${esc(layout)}"><img src="${esc(cover)}" alt="Portada"></div>`
+      : '';
+
+    const tagsHtml = tags.length
+      ? `<div class="live-preview-tags">${tags.map((t, idx) => `<span class="tag tag--c${idx % 4}">${esc(t)}</span>`).join('')}</div>`
+      : '';
+
+    article.innerHTML = `
+      ${coverHtml}
+      <div class="live-preview-kicker">${esc(kind)}</div>
+      <h1 class="live-preview-title">${esc(title)}</h1>
+      ${tagsHtml}
+      <div class="live-preview-body prose">${renderedBody}</div>
+    `;
+    applyEditorTypography();
+  }
+
+  function setLivePreviewOpen(open) {
+    state.livePreviewOpen = Boolean(open);
+    const workspace = $('#editor-workspace');
+    const pane = $('#live-preview-pane');
+    const btn = $('#toggle-live-preview-btn');
+    const dashContent = $('.dash-content');
+
+    if (workspace) workspace.classList.toggle('is-split-preview', state.livePreviewOpen);
+    if (pane) pane.hidden = !state.livePreviewOpen;
+    if (btn) {
+      btn.setAttribute('aria-pressed', String(state.livePreviewOpen));
+      btn.classList.toggle('is-active', state.livePreviewOpen);
+    }
+    if (dashContent) {
+      dashContent.classList.toggle('is-live-preview-open', state.tab === 'editor' && state.livePreviewOpen);
+    }
+    if (state.livePreviewOpen) updateLivePreview();
+  }
+
+  $('#toggle-live-preview-btn')?.addEventListener('click', () => {
+    setLivePreviewOpen(!state.livePreviewOpen);
+  });
+
   function initEditorShell(shellEl) {
     if (!shellEl || shellEl.dataset.initialized) return;
     shellEl.dataset.initialized = 'true';
 
     const textarea = shellEl.querySelector('.editor-textarea');
-    const previewEl = shellEl.querySelector('.editor-preview');
     const cheatsheet = shellEl.querySelector('.editor-cheatsheet');
     const helpBtn = shellEl.querySelector('[data-toggle-help]');
-    const tabBtns = shellEl.querySelectorAll('[data-editor-mode]');
     const toolBtns = shellEl.querySelectorAll('[data-tool]');
+    const sizeMenuBtn = $('#editor-selection-size-btn');
+    const sizeMenu = $('#editor-selection-size-menu');
+    const fontSelect = $('#editor-font-family');
+    const fontSizeInput = $('#editor-font-size');
+    const fontDecBtn = $('#editor-font-dec');
+    const fontIncBtn = $('#editor-font-inc');
+    const dropWrap = $('#editor-drop-wrap');
+    const dropOverlay = $('#editor-drop-overlay');
 
     helpBtn?.addEventListener('click', () => {
       if (cheatsheet) cheatsheet.hidden = !cheatsheet.hidden;
-    });
-
-    tabBtns.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const mode = btn.dataset.editorMode;
-        tabBtns.forEach((b) => b.classList.toggle('is-active', b === btn));
-        if (mode === 'preview') {
-          const md = window.DevBlog?.Markdown || window.Markdown;
-          const content = textarea.value.trim();
-          previewEl.innerHTML = content && md ? md.render(content).html : '<p class="muted">Sin contenido para previsualizar.</p>';
-          previewEl.hidden = false;
-          textarea.hidden = true;
-        } else {
-          previewEl.hidden = true;
-          textarea.hidden = false;
-          textarea.focus();
-        }
-      });
     });
 
     toolBtns.forEach((btn) => {
@@ -275,8 +496,120 @@
         else if (tool === 'code') insertFormatting(textarea, '\n\n```js\n', '\n```\n', '// Escribe tu código aquí');
         else if (tool === 'tip') insertFormatting(textarea, '\n\n> **LO QUE APRENDÍ:** ', '\n', 'Conclusión clave...');
         else if (tool === 'list') insertFormatting(textarea, '\n- ', '\n- Elemento 2\n- Elemento 3\n', 'Elemento 1');
-        else if (tool === 'image') openImageInsertModal(textarea);
+        else if (tool === 'image') openImagePopover(textarea);
       });
+    });
+
+    // Menú de tamaño puntual para texto seleccionado
+    sizeMenuBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (textarea.disabled || !sizeMenu) return;
+      const opening = sizeMenu.hidden;
+      sizeMenu.hidden = !opening;
+      sizeMenuBtn.setAttribute('aria-expanded', String(opening));
+    });
+
+    sizeMenu?.querySelectorAll('[data-selection-size]').forEach((item) => {
+      item.addEventListener('click', () => {
+        const sizeKey = item.dataset.selectionSize;
+        sizeMenu.hidden = true;
+        sizeMenuBtn?.setAttribute('aria-expanded', 'false');
+        insertFormatting(textarea, `<span data-size="${sizeKey}">`, '</span>', 'texto');
+      });
+    });
+
+    document.addEventListener('click', (e) => {
+      if (sizeMenu && !sizeMenu.hidden && !e.target.closest('.tool-dropdown-wrap')) {
+        sizeMenu.hidden = true;
+        sizeMenuBtn?.setAttribute('aria-expanded', 'false');
+      }
+    });
+
+    // Selector de familia tipográfica y tamaño base
+    fontSelect?.addEventListener('change', () => {
+      state.styleConfig.fontFamily = fontSelect.value;
+      applyEditorTypography();
+      updateLivePreview();
+      scheduleAutosave();
+    });
+
+    const updateBaseSize = (nextSize) => {
+      state.styleConfig.fontSize = clampFontSize(nextSize);
+      applyEditorTypography();
+      updateLivePreview();
+      scheduleAutosave();
+    };
+
+    fontDecBtn?.addEventListener('click', () => updateBaseSize(state.styleConfig.fontSize - 1));
+    fontIncBtn?.addEventListener('click', () => updateBaseSize(state.styleConfig.fontSize + 1));
+    fontSizeInput?.addEventListener('change', () => updateBaseSize(fontSizeInput.value));
+    fontSizeInput?.addEventListener('input', () => {
+      const val = parseInt(fontSizeInput.value, 10);
+      if (val >= 13 && val <= 26) updateBaseSize(val);
+    });
+
+    // Contador de palabras, pila Undo/Redo y Vista Previa en vivo
+    textarea?.addEventListener('input', () => {
+      undoHistory.push(textarea.value);
+      updateEditorMetrics();
+      updateLivePreview();
+    });
+
+    // Atajos de teclado: Ctrl+B, Ctrl+I, Ctrl+S, Ctrl+Z, Ctrl+Y
+    textarea?.addEventListener('keydown', (e) => {
+      const mod = e.ctrlKey || e.metaKey;
+      if (!mod) return;
+      const key = e.key.toLowerCase();
+      if (key === 'b') {
+        e.preventDefault();
+        insertFormatting(textarea, '**', '**', 'texto en negrita');
+      } else if (key === 'i') {
+        e.preventDefault();
+        insertFormatting(textarea, '*', '*', 'texto en cursiva');
+      } else if (key === 's') {
+        e.preventDefault();
+        const doc = state.editingDocId ? Store.get(state.editingDocId) : null;
+        const targetStatus = doc?.status === Store.STATUSES.PUBLICADO ? Store.STATUSES.PUBLICADO : Store.STATUSES.BORRADOR;
+        saveEditorDocument(targetStatus);
+      } else if (key === 'z' && !e.shiftKey) {
+        if (undoHistory.undo(textarea)) e.preventDefault();
+      } else if (key === 'y' || (key === 'z' && e.shiftKey)) {
+        if (undoHistory.redo(textarea)) e.preventDefault();
+      }
+    });
+
+    // Pegado de imagen con Ctrl+V
+    textarea?.addEventListener('paste', async (e) => {
+      const items = Array.from(e.clipboardData?.items || []);
+      const imgItem = items.find((it) => it.type && it.type.startsWith('image/'));
+      if (!imgItem) return;
+      e.preventDefault();
+      const file = imgItem.getAsFile();
+      if (file) await openImagePopoverWithFile(textarea, file);
+    });
+
+    // Arrastrar y soltar imagen en el editor
+    dropWrap?.addEventListener('dragover', (e) => {
+      if (textarea.disabled) return;
+      const hasFiles = Array.from(e.dataTransfer?.types || []).includes('Files');
+      if (!hasFiles) return;
+      e.preventDefault();
+      if (dropOverlay) dropOverlay.hidden = false;
+    });
+
+    dropWrap?.addEventListener('dragleave', (e) => {
+      if (!dropWrap.contains(e.relatedTarget) && dropOverlay) {
+        dropOverlay.hidden = true;
+      }
+    });
+
+    dropWrap?.addEventListener('drop', async (e) => {
+      if (dropOverlay) dropOverlay.hidden = true;
+      if (textarea.disabled) return;
+      const file = Array.from(e.dataTransfer?.files || []).find((f) => f.type.startsWith('image/'));
+      if (!file) return;
+      e.preventDefault();
+      await openImagePopoverWithFile(textarea, file);
     });
   }
 
@@ -300,85 +633,118 @@
   }
 
   /* ---------------------------------------------------------------
-   * Modal: Insertar Imagen en el Texto
+   * Mini-Popover: Insertar y posicionar imagen (clic, Ctrl+V, drag&drop)
    * ------------------------------------------------------------- */
-  const insertImgModal = $('#insert-image-modal');
-  const insertImgForm = $('#insert-image-form');
-  const insertImgFile = $('#input-modal-img-file');
-  const insertImgBrowse = $('#btn-browse-insert-img');
-  const insertImgUrl = $('#modal-input-img-url');
-  const insertImgCaption = $('#modal-input-caption');
-  const insertImgPreviewBox = $('#modal-img-preview-box');
-  const insertImgPreviewTag = $('#modal-preview-img-tag');
-  const insertImgStatus = $('#modal-img-status');
+  const imgPopover = $('#image-insert-popover');
+  const popoverBrowseBtn = $('#popover-browse-img');
+  const popoverFileInput = $('#popover-img-file');
+  const popoverUrlInput = $('#popover-img-url');
+  const popoverCaptionInput = $('#popover-img-caption');
+  const popoverPreview = $('#popover-img-preview');
+  const popoverImgTag = $('#popover-img-tag');
+  const popoverCloseBtn = $('#img-popover-close');
+  const popoverCancelBtn = $('#img-popover-cancel');
+  const popoverConfirmBtn = $('#img-popover-confirm');
 
-  function openImageInsertModal(textarea) {
-    activeTextareaForModal = textarea;
-    savedCursorPos = { start: textarea.selectionStart, end: textarea.selectionEnd };
-    if (!insertImgModal) return;
-    insertImgForm?.reset();
-    state.modalPendingImage = '';
-    if (insertImgPreviewBox) insertImgPreviewBox.hidden = true;
-    if (insertImgPreviewTag) insertImgPreviewTag.src = '';
-    if (insertImgStatus) insertImgStatus.textContent = 'PNG, JPG, SVG o WebP';
-    insertImgModal.hidden = false;
-    void insertImgModal.offsetWidth;
-    insertImgModal.classList.add('is-open');
-    document.body.classList.add('has-modal');
-    insertImgBrowse?.focus();
+  const popoverState = {
+    pos: 'center',
+    size: '60',
+  };
+
+  function setPopoverSelection(pos, size) {
+    popoverState.pos = pos || 'center';
+    popoverState.size = size || '60';
+    imgPopover?.querySelectorAll('[data-img-pos]').forEach((b) => {
+      b.classList.toggle('is-active', b.dataset.imgPos === popoverState.pos);
+    });
+    imgPopover?.querySelectorAll('[data-img-size]').forEach((b) => {
+      b.classList.toggle('is-active', b.dataset.imgSize === popoverState.size);
+    });
   }
 
-  function closeImageInsertModal() {
-    if (!insertImgModal) return;
-    insertImgModal.classList.remove('is-open');
-    document.body.classList.remove('has-modal');
-    setTimeout(() => {
-      insertImgModal.hidden = true;
-    }, 160);
+  function openImagePopover(textarea) {
+    activeTextareaForModal = textarea;
+    savedCursorPos = { start: textarea.selectionStart, end: textarea.selectionEnd };
+    if (!imgPopover) return;
+    state.modalPendingImage = '';
+    if (popoverUrlInput) popoverUrlInput.value = '';
+    if (popoverCaptionInput) popoverCaptionInput.value = '';
+    if (popoverPreview) popoverPreview.hidden = true;
+    if (popoverImgTag) popoverImgTag.src = '';
+    setPopoverSelection('center', '60');
+    imgPopover.hidden = false;
+    popoverUrlInput?.focus();
+  }
+
+  async function openImagePopoverWithFile(textarea, file) {
+    openImagePopover(textarea);
+    try {
+      const dataUrl = await UI.readImage(file);
+      state.modalPendingImage = dataUrl;
+      if (popoverImgTag) popoverImgTag.src = dataUrl;
+      if (popoverPreview) popoverPreview.hidden = false;
+      if (popoverCaptionInput && !popoverCaptionInput.value.trim()) {
+        popoverCaptionInput.value = (file.name || 'Captura').replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ');
+      }
+      popoverConfirmBtn?.focus();
+    } catch (err) {
+      closeImagePopover();
+      UI.toast(err.message || 'No se pudo leer la imagen.', 'error');
+    }
+  }
+
+  function closeImagePopover() {
+    if (!imgPopover) return;
+    imgPopover.hidden = true;
     activeTextareaForModal?.focus();
   }
 
-  insertImgBrowse?.addEventListener('click', () => insertImgFile?.click());
+  imgPopover?.querySelectorAll('[data-img-pos]').forEach((btn) => {
+    btn.addEventListener('click', () => setPopoverSelection(btn.dataset.imgPos, popoverState.size));
+  });
 
-  insertImgFile?.addEventListener('change', async (e) => {
+  imgPopover?.querySelectorAll('[data-img-size]').forEach((btn) => {
+    btn.addEventListener('click', () => setPopoverSelection(popoverState.pos, btn.dataset.imgSize));
+  });
+
+  popoverBrowseBtn?.addEventListener('click', () => popoverFileInput?.click());
+
+  popoverFileInput?.addEventListener('change', async (e) => {
     const file = e.target.files[0];
     e.target.value = '';
     if (!file) return;
     try {
-      insertImgStatus.textContent = `Cargando ${file.name}...`;
       const dataUrl = await UI.readImage(file);
       state.modalPendingImage = dataUrl;
-      if (insertImgPreviewTag) insertImgPreviewTag.src = dataUrl;
-      if (insertImgPreviewBox) insertImgPreviewBox.hidden = false;
-      insertImgStatus.textContent = `Archivo listo: ${file.name}`;
-      if (!insertImgCaption.value.trim()) {
-        insertImgCaption.value = file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ');
+      if (popoverImgTag) popoverImgTag.src = dataUrl;
+      if (popoverPreview) popoverPreview.hidden = false;
+      if (popoverCaptionInput && !popoverCaptionInput.value.trim()) {
+        popoverCaptionInput.value = file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ');
       }
     } catch (err) {
       UI.toast(err.message, 'error');
-      insertImgStatus.textContent = 'Error al leer el archivo';
     }
   });
 
-  insertImgUrl?.addEventListener('input', () => {
-    const val = insertImgUrl.value.trim();
-    if (val && !state.modalPendingImage) {
-      if (insertImgPreviewTag) insertImgPreviewTag.src = val;
-      if (insertImgPreviewBox) insertImgPreviewBox.hidden = false;
-    } else if (!val && !state.modalPendingImage) {
-      if (insertImgPreviewBox) insertImgPreviewBox.hidden = true;
+  popoverUrlInput?.addEventListener('input', () => {
+    const val = popoverUrlInput.value.trim();
+    if (val) {
+      state.modalPendingImage = '';
+      if (popoverImgTag) popoverImgTag.src = val;
+      if (popoverPreview) popoverPreview.hidden = false;
+    } else if (!state.modalPendingImage) {
+      if (popoverPreview) popoverPreview.hidden = true;
     }
   });
 
-  insertImgForm?.addEventListener('submit', (e) => {
-    e.preventDefault();
-    const finalUrl = state.modalPendingImage || insertImgUrl.value.trim();
+  popoverConfirmBtn?.addEventListener('click', () => {
+    const finalUrl = state.modalPendingImage || popoverUrlInput?.value.trim();
     if (!finalUrl) {
       UI.toast('Selecciona una imagen o escribe una URL.', 'error');
       return;
     }
-    const caption = insertImgCaption.value.trim() || 'Captura';
-    const mdSnippet = `\n\n![${caption}](${finalUrl})\n\n`;
+    const caption = popoverCaptionInput?.value.trim() || 'Captura';
+    const mdSnippet = `\n\n![${caption}|pos=${popoverState.pos},size=${popoverState.size}](${finalUrl})\n\n`;
 
     if (activeTextareaForModal) {
       const tx = activeTextareaForModal;
@@ -393,14 +759,12 @@
       tx.dispatchEvent(new Event('input', { bubbles: true }));
     }
 
-    closeImageInsertModal();
+    closeImagePopover();
     UI.toast('Imagen insertada en el documento.', 'success');
   });
 
-  insertImgModal?.querySelectorAll('[data-dismiss]').forEach((btn) => btn.addEventListener('click', closeImageInsertModal));
-  insertImgModal?.addEventListener('mousedown', (e) => {
-    if (e.target === insertImgModal) closeImageInsertModal();
-  });
+  popoverCloseBtn?.addEventListener('click', closeImagePopover);
+  popoverCancelBtn?.addEventListener('click', closeImagePopover);
 
   /* ---------------------------------------------------------------
    * Vista 2: Editor de Documentos + Auto-guardado + Contratos
@@ -435,6 +799,9 @@
     if (composer.kind) composer.kind.value = tpl.kind || 'Proyecto';
     if (composer.layout) composer.layout.value = tpl.layout || 'side';
     composerTags.set(tpl.tags && tpl.tags.length ? tpl.tags : ['Proyecto']);
+    undoHistory.reset(composer.content.value);
+    updateEditorMetrics();
+    updateLivePreview();
     scheduleAutosave();
     UI.toast(`Plantilla “${tpl.name}” aplicada al editor.`, 'info');
   }
@@ -470,6 +837,10 @@
       image: cover,
       tags: composerTags.get(),
       template_id: templateSelect?.value || null,
+      style_config: {
+        fontFamily: state.styleConfig.fontFamily,
+        fontSize: state.styleConfig.fontSize,
+      },
     };
   }
 
@@ -488,7 +859,28 @@
     }, 900);
   }
 
-  composer?.addEventListener('input', scheduleAutosave);
+  composer?.addEventListener('input', () => {
+    scheduleAutosave();
+    updateLivePreview();
+  });
+  composer?.addEventListener('change', () => {
+    scheduleAutosave();
+    updateLivePreview();
+  });
+  $('#composer-tags')?.addEventListener('click', () => {
+    setTimeout(() => {
+      scheduleAutosave();
+      updateLivePreview();
+    }, 0);
+  });
+  $('#composer-tags')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ',') {
+      setTimeout(() => {
+        scheduleAutosave();
+        updateLivePreview();
+      }, 0);
+    }
+  });
 
   function loadEditorRoute(docId, templateId) {
     populateTemplateSelector(templateId || '');
@@ -536,11 +928,13 @@
       }
 
       // Recuperar autosave local si existe para este documento y no está bloqueado
+      let restoredStyle = doc.style_config || null;
       if (!lock.locked) {
         const saved = Store.getEditorAutosave(doc.id);
         if (saved && saved.savedAt && new Date(saved.savedAt) > new Date(doc.updatedAt || doc.date)) {
           composer.title.value = saved.title || doc.title;
           composer.content.value = saved.content || doc.content;
+          if (saved.style_config) restoredStyle = saved.style_config;
           if (autosaveIndicator) autosaveIndicator.textContent = 'Borrador recuperado automáticamente';
         } else if (autosaveIndicator) {
           autosaveIndicator.textContent = '';
@@ -548,6 +942,11 @@
       } else if (autosaveIndicator) {
         autosaveIndicator.textContent = 'Solo lectura';
       }
+
+      state.styleConfig = {
+        fontFamily: restoredStyle?.fontFamily && FONT_FAMILIES[restoredStyle.fontFamily] ? restoredStyle.fontFamily : 'sans',
+        fontSize: clampFontSize(restoredStyle?.fontSize ?? 16),
+      };
     } else {
       $('#editor-heading').textContent = 'Nuevo documento';
       $('#editor-subheading').textContent = 'Redacta tu borrador, aplica formato y gestiona su estado de publicación.';
@@ -558,18 +957,20 @@
       if (reviewBtn) reviewBtn.hidden = false;
       if (publishBtn) publishBtn.textContent = 'Publicar documento';
 
+      let restoredStyle = null;
       const savedNew = Store.getEditorAutosave(null);
       if (templateId) {
         composer.reset();
         composerTags.clear();
         updateCoverPreviewCard(composerCoverPreview, '');
         applyTemplateToEditor(templateId);
-      } else if (savedNew && (savedNew.title || savedNew.content)) {
+      } else if (savedNew && (savedNew.title || savedNew.content || savedNew.style_config)) {
         composer.title.value = savedNew.title || '';
         composer.content.value = savedNew.content || '';
         if (composer.kind && savedNew.kind) composer.kind.value = savedNew.kind;
         if (composer.layout && savedNew.layout) composer.layout.value = savedNew.layout;
         composerTags.set(savedNew.tags || ['Proyecto', 'UI/UX']);
+        restoredStyle = savedNew.style_config || null;
         if (autosaveIndicator) autosaveIndicator.textContent = 'Borrador recuperado automáticamente';
       } else {
         composer.reset();
@@ -577,7 +978,17 @@
         updateCoverPreviewCard(composerCoverPreview, '');
         if (autosaveIndicator) autosaveIndicator.textContent = '';
       }
+
+      state.styleConfig = {
+        fontFamily: restoredStyle?.fontFamily && FONT_FAMILIES[restoredStyle.fontFamily] ? restoredStyle.fontFamily : 'sans',
+        fontSize: clampFontSize(restoredStyle?.fontSize ?? 16),
+      };
     }
+
+    undoHistory.reset(composer.content.value);
+    applyEditorTypography();
+    updateEditorMetrics();
+    updateLivePreview();
   }
 
   fileInput?.addEventListener('change', async (e) => {
@@ -591,7 +1002,10 @@
         state.composerImage = '';
         imageInput.value = '';
         updateCoverPreviewCard(composerCoverPreview, '');
+        updateLivePreview();
+        scheduleAutosave();
       });
+      updateLivePreview();
       scheduleAutosave();
       UI.toast('Imagen de portada lista', 'success');
     } catch (error) {
@@ -605,10 +1019,12 @@
       updateCoverPreviewCard(composerCoverPreview, val, () => {
         imageInput.value = '';
         updateCoverPreviewCard(composerCoverPreview, '');
+        updateLivePreview();
       });
     } else if (!val && !state.composerImage) {
       updateCoverPreviewCard(composerCoverPreview, '');
     }
+    updateLivePreview();
   });
 
   async function saveEditorDocument(targetStatus) {
@@ -692,12 +1108,58 @@
   /* ---------------------------------------------------------------
    * Acciones destructivas con confirmación y reversibilidad (Deshacer)
    * ------------------------------------------------------------- */
+  async function commitDeleteDocument(id) {
+    state.pendingDeleteIds.delete(id);
+    state.pendingDeleteTimers.delete(id);
+    const res = await Store.removeDocument(id);
+    updateConnectionPill();
+    if (!res.ok) {
+      showApiError(res.error, () => commitDeleteDocument(id));
+      renderTable();
+      return;
+    }
+    if (state.editingDocId === id) {
+      navigateTo('dashboard');
+    } else {
+      renderTable();
+    }
+  }
+
   async function deleteDocumentWithUndo(id) {
     const doc = Store.get(id);
     if (!doc) return;
     const lock = Store.getDocumentLock(doc);
     if (lock.locked) {
       UI.toast(lock.reason, 'error');
+      return;
+    }
+
+    // Para borradores: eliminación inmediata en UI con ventana de 5s para Deshacer sin modal bloqueante
+    if (doc.status === Store.STATUSES.BORRADOR) {
+      state.pendingDeleteIds.add(id);
+      if (state.editingDocId === id) {
+        navigateTo('dashboard');
+      } else {
+        renderTable();
+      }
+
+      const timerId = setTimeout(() => {
+        commitDeleteDocument(id);
+      }, 5000);
+      state.pendingDeleteTimers.set(id, timerId);
+
+      UI.toast(`Borrador “${doc.title}” eliminado.`, 'info', {
+        duration: 5000,
+        actionLabel: 'Deshacer',
+        onAction: () => {
+          const pendingTimer = state.pendingDeleteTimers.get(id);
+          if (pendingTimer) clearTimeout(pendingTimer);
+          state.pendingDeleteTimers.delete(id);
+          state.pendingDeleteIds.delete(id);
+          renderTable();
+          UI.toast('Borrador restaurado.', 'success');
+        },
+      });
       return;
     }
 
@@ -718,6 +1180,7 @@
     }
 
     UI.toast(`“${doc.title}” eliminado.`, 'info', {
+      duration: 5000,
       actionLabel: 'Deshacer',
       onAction: async () => {
         await Store.restoreLocalDocument(res.deletedDoc);
@@ -787,9 +1250,25 @@
     );
   }
 
+  function syncStatusPills() {
+    const currentStatus = filters.status?.value || 'TODOS';
+    document.querySelectorAll('[data-status-filter]').forEach((pill) => {
+      pill.classList.toggle('is-active', pill.dataset.statusFilter === currentStatus);
+    });
+  }
+
+  function syncSortIndicator() {
+    const indicator = $('#sort-direction-indicator');
+    if (!indicator) return;
+    indicator.textContent = filters.sort?.value === 'oldest' ? '↑' : '↓';
+  }
+
   function renderTable() {
-    const all = Store.all();
+    const all = Store.all().filter((p) => !state.pendingDeleteIds.has(p.id));
     let posts = all;
+
+    syncStatusPills();
+    syncSortIndicator();
 
     const q = Utils.normalizeText(filters.search?.value.trim() || '');
     if (q) {
@@ -809,7 +1288,9 @@
       posts = [...posts].reverse();
     }
 
-    $('#table-summary').textContent = `${all.length} ${all.length === 1 ? 'documento' : 'documentos'}`;
+    $('#table-summary').textContent = hasActiveFilters()
+      ? `${posts.length} de ${all.length} ${all.length === 1 ? 'documento' : 'documentos'}`
+      : `${all.length} ${all.length === 1 ? 'documento' : 'documentos'}`;
 
     const wrap = $('#dashboard-table-wrap');
     const emptyEl = $('#table-empty');
@@ -867,6 +1348,19 @@
   }
 
   Object.values(filters).forEach((el) => el?.addEventListener('input', renderTable));
+
+  $('#status-filter-pills')?.addEventListener('click', (e) => {
+    const pill = e.target.closest('[data-status-filter]');
+    if (!pill || !filters.status) return;
+    filters.status.value = pill.dataset.statusFilter;
+    renderTable();
+  });
+
+  $('#table-sort-btn')?.addEventListener('click', () => {
+    if (!filters.sort) return;
+    filters.sort.value = filters.sort.value === 'oldest' ? 'recent' : 'oldest';
+    renderTable();
+  });
 
   $('#table-empty-action')?.addEventListener('click', (e) => {
     if (e.target.dataset.emptyMode === 'clear') {

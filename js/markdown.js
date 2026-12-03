@@ -77,6 +77,61 @@
   /* ---------------------------------------------------------------
    * Inline
    * ------------------------------------------------------------- */
+  const SIZE_CLASS_MAP = {
+    pequeno: 'sm',
+    sm: 'sm',
+    normal: 'md',
+    md: 'md',
+    grande: 'lg',
+    lg: 'lg',
+    destacado: 'xl',
+    xl: 'xl',
+  };
+
+  function parseImageMeta(rawAlt) {
+    const str = String(rawAlt || '');
+    const match = str.match(/^(.*?)\|pos=(left|center|right|full),size=(35|60|100)$/i);
+    if (match) {
+      return {
+        caption: match[1].trim(),
+        pos: match[2].toLowerCase(),
+        size: match[3],
+      };
+    }
+    const shortMatch = str.match(/^(.*?)\|(left|center|right|full)\|(35|60|100)$/i);
+    if (shortMatch) {
+      return {
+        caption: shortMatch[1].trim(),
+        pos: shortMatch[2].toLowerCase(),
+        size: shortMatch[3],
+      };
+    }
+    return { caption: str.trim(), pos: '', size: '' };
+  }
+
+  function renderFigure(rawAlt, rawUrl) {
+    const src = safeImage(String(rawUrl).trim().replace(/^["']|["']$/g, ''));
+    if (!src) return '';
+    const { caption, pos, size } = parseImageMeta(rawAlt);
+    const title = caption || 'Vista previa';
+    const figcap = caption ? `<figcaption>${esc(caption)}</figcaption>` : '';
+    const posCls = pos ? ` prose-figure--pos-${pos}` : '';
+    const sizeCls = size && pos !== 'full' ? ` prose-figure--size-${size}` : '';
+    return (
+      `<figure class="prose-figure${posCls}${sizeCls}">` +
+        `<div class="prose-figure-bar"><span class="win-dots"><i></i><i></i><i></i></span><span>${esc(title)}</span></div>` +
+        `<div class="prose-figure-body"><img src="${esc(src)}" alt="${esc(caption)}" loading="lazy"></div>` +
+        figcap +
+      `</figure>`
+    );
+  }
+
+  function formatBasicInline(text) {
+    return esc(text)
+      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<em>$2</em>');
+  }
+
   function inline(raw) {
     const slots = [];
     const put = (html) => `\u0000${slots.push(html) - 1}\u0000`;
@@ -84,17 +139,13 @@
     let s = String(raw)
       // Imágenes dentro de párrafos o en cualquier lugar
       .replace(/!\[([^\]]*)\]\((.+?)\)/g, (_, alt, url) => {
-        const src = safeImage(url.trim().replace(/^["']|["']$/g, ''));
-        if (!src) return '';
-        const title = alt || 'Vista previa';
-        const caption = alt ? `<figcaption>${esc(alt)}</figcaption>` : '';
-        return put(
-          `<figure class="prose-figure">` +
-            `<div class="prose-figure-bar"><span class="win-dots"><i></i><i></i><i></i></span><span>${esc(title)}</span></div>` +
-            `<div class="prose-figure-body"><img src="${esc(src)}" alt="${esc(alt)}" loading="lazy"></div>` +
-            caption +
-          `</figure>`
-        );
+        const fig = renderFigure(alt, url);
+        return fig ? put(fig) : '';
+      })
+      // Tamaños puntuales seguros: <span data-size="pequeno|normal|grande|destacado">...</span>
+      .replace(/<span\s+data-size=["'](pequeno|normal|grande|destacado|sm|md|lg|xl)["']>([\s\S]*?)<\/span>/gi, (_, sizeKey, inner) => {
+        const cls = SIZE_CLASS_MAP[sizeKey.toLowerCase()] || 'md';
+        return put(`<span class="prose-size-${cls}">${formatBasicInline(inner)}</span>`);
       })
       .replace(/`([^`]+)`/g, (_, c) => put(`<code>${esc(c)}</code>`))
       .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, text, url) => {
@@ -103,9 +154,7 @@
         return put(`<a href="${esc(href)}"${external}>${esc(text)}</a>`);
       });
 
-    s = esc(s)
-      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-      .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<em>$2</em>');
+    s = formatBasicInline(s);
 
     return s.replace(/\u0000(\d+)\u0000/g, (_, i) => slots[Number(i)]);
   }
@@ -198,18 +247,8 @@
       // Imagen en su propia línea -> figura con barra superior estilo ventana
       if ((m = line.match(/^!\[([^\]]*)\]\((.+?)\)\s*$/))) {
         flush();
-        const src = safeImage(m[2].trim().replace(/^["']|["']$/g, ''));
-        if (src) {
-          const title = m[1] || 'Vista previa';
-          const caption = m[1] ? `<figcaption>${esc(m[1])}</figcaption>` : '';
-          out.push(
-            `<figure class="prose-figure">` +
-              `<div class="prose-figure-bar"><span class="win-dots"><i></i><i></i><i></i></span><span>${esc(title)}</span></div>` +
-              `<div class="prose-figure-body"><img src="${esc(src)}" alt="${esc(m[1])}" loading="lazy"></div>` +
-              caption +
-            `</figure>`
-          );
-        }
+        const fig = renderFigure(m[1], m[2]);
+        if (fig) out.push(fig);
         i++;
         continue;
       }

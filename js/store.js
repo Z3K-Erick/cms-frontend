@@ -326,6 +326,7 @@
       likes: Number(raw.likes) || 0,
       content: String(content),
       excerpt: raw.excerpt || '',
+      style_config: raw.style_config && typeof raw.style_config === 'object' ? raw.style_config : null,
     };
   }
 
@@ -387,11 +388,16 @@
       ...(options.headers || {}),
     };
 
+    const controller = new AbortController();
+    const timeoutMs = options.timeoutMs ?? 4000;
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+
     try {
       const res = await fetch(`${API_BASE_URL}${path}`, {
         ...options,
         method,
         headers,
+        signal: controller.signal,
       });
 
       let data = null;
@@ -416,6 +422,8 @@
     } catch {
       apiOnline = false;
       return { ok: false, status: 0, data: null, error: translateApiError(0) };
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -510,6 +518,7 @@
       layout = 'side',
       status = DOCUMENT_STATUSES.BORRADOR,
       template_id = null,
+      style_config = null,
     }) {
       const clean = cleanTags(tags);
       const normalizedStatus = normalizeStatus(status);
@@ -523,6 +532,7 @@
         image: image || '',
         status: normalizedStatus,
         template_id,
+        style_config: style_config && typeof style_config === 'object' ? style_config : null,
         date: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
         views: 0,
@@ -546,6 +556,7 @@
           image: localDoc.image,
           status: localDoc.status,
           template_id: localDoc.template_id,
+          style_config: localDoc.style_config,
         }),
       });
 
@@ -590,7 +601,7 @@
         return { ok: false, doc: null, error: { code: 'LOCKED', retryable: false, message: lock.reason } };
       }
 
-      const allowed = ['title', 'content', 'tags', 'image', 'kind', 'status', 'layout'];
+      const allowed = ['title', 'content', 'tags', 'image', 'kind', 'status', 'layout', 'style_config'];
       const next = { ...posts[index] };
       allowed.forEach((key) => {
         if (patch[key] !== undefined) next[key] = patch[key];
@@ -613,6 +624,7 @@
           tags: next.tags,
           image: next.image,
           status: next.status,
+          style_config: next.style_config || null,
         }),
       });
 
@@ -923,10 +935,10 @@
     },
 
     /* -------------------------------------------------------------
-     * Métricas (/api/v1/documents/metrics)
+     * Métricas (/api/analytics/summary)
      * ----------------------------------------------------------- */
     async getAnalyticsSummary() {
-      const res = await apiFetch('/api/v1/documents/metrics');
+      const res = await apiFetch('/api/analytics/summary');
       if (res.ok && res.data && typeof res.data === 'object') {
         const d = res.data;
         if (typeof d.total_views === 'number' || typeof d.total_documents === 'number') {
