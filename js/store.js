@@ -1,21 +1,29 @@
 /**
- * DevBlog — Capa de datos, perfil y autenticación de administrador único
+ * DevBlog CMS — Capa de datos, API REST (/api/v1), contratos y autenticación
  */
 (function () {
   'use strict';
 
   const STORAGE_KEY = 'devblog:posts:v4';
+  const TEMPLATES_KEY = 'devblog:templates:v1';
+  const DRAFT_AUTOSAVE_KEY = 'devblog:editor:autosave:v1';
   const AVATAR_KEY = 'devblog:avatar:v1';
   const SITE_KEY = 'devblog:siteconfig:v1';
   const AUTH_KEY = 'devblog:admin:session';
   const DEFAULT_AVATAR = 'assets/images/avatar.svg';
-  const API_BASE_URL = (
-    window.CMS_API_URL ||
-    window.DEVBLOG_API_URL ||
-    'http://127.0.0.1:8001'
-  ).replace(/\/+$/, '');
+
+  // Toda petición HTTP usa window.CMS_API_URL definido en js/config.js
+  const API_BASE_URL = String(window.CMS_API_URL || '').replace(/\/+$/, '');
+
+  const DOCUMENT_STATUSES = {
+    BORRADOR: 'BORRADOR',
+    EN_REVISION: 'EN_REVISION',
+    PUBLICADO: 'PUBLICADO',
+    ARCHIVADO: 'ARCHIVADO',
+  };
 
   const DEFAULT_SITE_CONFIG = {
+    allow_published_edit: false,
     profile: {
       name: 'Erick',
       role: 'Estudiante de Ingeniería · Dev',
@@ -34,7 +42,6 @@
     ],
   };
 
-  // Único administrador autorizado (comparación estricta)
   const ADMIN_ACCOUNT = {
     email: 'erick@devblog.com',
     user: 'z3k-erick',
@@ -61,6 +68,26 @@
     return normalizeText(value)
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '');
+  }
+
+  function generateUUID() {
+    if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+      return window.crypto.randomUUID();
+    }
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+      const r = (Math.random() * 16) | 0;
+      const v = c === 'x' ? r : (r & 0x3) | 0x8;
+      return v.toString(16);
+    });
+  }
+
+  function normalizeStatus(status) {
+    const raw = normalizeText(status).replace(/[\s-]+/g, '_');
+    if (raw === 'borrador' || raw === 'draft') return DOCUMENT_STATUSES.BORRADOR;
+    if (raw === 'en_revision' || raw === 'review' || raw === 'in_review') return DOCUMENT_STATUSES.EN_REVISION;
+    if (raw === 'archivado' || raw === 'archived') return DOCUMENT_STATUSES.ARCHIVADO;
+    if (raw === 'publicado' || raw === 'published') return DOCUMENT_STATUSES.PUBLICADO;
+    return DOCUMENT_STATUSES.BORRADOR;
   }
 
   const dateFormatter = new Intl.DateTimeFormat('es-MX', {
@@ -99,8 +126,8 @@
     return text.slice(0, text.lastIndexOf(' ', max)).replace(/[,.;:]$/, '') + '…';
   }
 
-  function uid() {
-    return 'p-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  function uid(prefix = 'doc') {
+    return `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   }
 
   function cleanTags(tags) {
@@ -116,7 +143,61 @@
   }
 
   /* ---------------------------------------------------------------
-   * Única publicación inicial: el proyecto DevBlog
+   * Traducción humana de errores de red y HTTP
+   * ------------------------------------------------------------- */
+  function translateApiError(status, detail = '') {
+    if (!status || status === 0) {
+      return {
+        code: 'NETWORK',
+        retryable: true,
+        message: 'No pudimos conectar con el servidor. Tu borrador está a salvo en este dispositivo.',
+      };
+    }
+    if (status === 409) {
+      return {
+        code: 'CONFLICT',
+        retryable: false,
+        message:
+          'Este documento cambió o su estado actual bloquea esta operación. Actualiza la vista para ver la versión más reciente.',
+      };
+    }
+    if (status === 422) {
+      return {
+        code: 'VALIDATION',
+        retryable: false,
+        message: 'Algunos campos necesitan revisión antes de guardar. Verifica el título y el contenido.',
+      };
+    }
+    if (status === 401 || status === 403) {
+      return {
+        code: 'AUTH',
+        retryable: false,
+        message: 'No tienes permisos para realizar esta acción en este momento.',
+      };
+    }
+    if (status === 404) {
+      return {
+        code: 'NOT_FOUND',
+        retryable: false,
+        message: 'No encontramos el documento o plantilla solicitada en el servidor.',
+      };
+    }
+    if (status >= 500) {
+      return {
+        code: 'SERVER',
+        retryable: true,
+        message: 'El servidor tuvo un inconveniente temporal. Tu borrador está a salvo; puedes reintentar.',
+      };
+    }
+    return {
+      code: 'UNKNOWN',
+      retryable: true,
+      message: detail || 'Ocurrió un problema inesperado al guardar. Tu borrador está a salvo.',
+    };
+  }
+
+  /* ---------------------------------------------------------------
+   * Datos iniciales de respaldo (modo local / sin API)
    * ------------------------------------------------------------- */
   const SEED_POSTS = [
     {
@@ -126,10 +207,11 @@
       layout: 'side',
       tags: ['HTML/CSS', 'JavaScript', 'UI/UX'],
       image: 'assets/images/thumb-design.svg',
-      status: 'publicado',
+      status: DOCUMENT_STATUSES.PUBLICADO,
+      allow_published_edit: false,
       date: '2026-11-02T12:00:00',
-      views: 0,
-      likes: 0,
+      views: 12,
+      likes: 4,
       content: [
         'Este es el primer post oficial de mi DevBlog: una plataforma creada desde cero para documentar mis proyectos, prácticas y avances mientras estudio ingeniería.',
         '',
@@ -141,65 +223,134 @@
         '- **Vista de lectura:** artículos completos con bloques de código, imágenes y tabla de contenido.',
         '- **Panel de administrador:** mi espacio privado para publicar avances, editar en caliente y gestionar entradas.',
         '',
-        '## 02. Maquetado modular en HTML, CSS y JS',
-        '',
-        'Para que el blog sea rápido y fácil de mantener, organicé los estilos mediante variables CSS y separé la capa de datos para crear, editar o eliminar publicaciones dinámicamente.',
-        '',
-        '```js store.js',
-        '// Crear una nueva publicación desde el panel privado',
-        'Store.create({',
-        '  title: "Nuevo avance del proyecto",',
-        '  kind: "Proyecto",',
-        '  tags: ["HTML/CSS", "JavaScript"],',
-        '  status: "publicado",',
-        '});',
-        '```',
-        '',
         '> **LO QUE APRENDÍ:** Diseñar primero la estructura de tarjetas y componentes hace que pasar de Figma a código sea mucho más limpio y ordenado.',
-        '',
-        '## 03. Próximos pasos',
-        '',
-        'A partir de aquí iré subiendo mis siguientes prácticas, notas y proyectos directamente desde el panel de administración de este blog.',
       ].join('\n'),
     },
   ];
 
+  const SEED_TEMPLATES = [
+    {
+      id: 'tpl-bitacora-proyecto',
+      name: 'Bitácora de Proyecto',
+      description: 'Estructura estándar para documentar avances, arquitectura y aprendizajes.',
+      kind: 'Proyecto',
+      layout: 'side',
+      tags: ['Proyecto', 'UI/UX'],
+      content: [
+        '## 01. Contexto y objetivo',
+        '',
+        'Describe brevemente qué problema resuelve este avance.',
+        '',
+        '## 02. Implementación técnica',
+        '',
+        '```js ejemplo.js',
+        '// Agrega aquí el fragmento clave',
+        '```',
+        '',
+        '> **LO QUE APRENDÍ:** Resume el aprendizaje principal de esta iteración.',
+      ].join('\n'),
+      updatedAt: '2026-11-02T12:00:00',
+    },
+    {
+      id: 'tpl-guia-rapida',
+      name: 'Guía Técnica Paso a Paso',
+      description: 'Plantilla para tutoriales cortos con requisitos y pasos reproducibles.',
+      kind: 'Guía',
+      layout: 'top',
+      tags: ['Guía', 'JavaScript'],
+      content: [
+        '## Requisitos previos',
+        '',
+        '- Herramienta o dependencia 1',
+        '- Herramienta o dependencia 2',
+        '',
+        '## Paso 1: Configuración inicial',
+        '',
+        'Explica cómo preparar el entorno.',
+        '',
+        '## Paso 2: Verificación',
+        '',
+        'Indica cómo comprobar que todo funciona correctamente.',
+      ].join('\n'),
+      updatedAt: '2026-11-02T12:00:00',
+    },
+  ];
+
   /* ---------------------------------------------------------------
-   * Persistencia de publicaciones y foto de perfil
+   * Persistencia local
    * ------------------------------------------------------------- */
   const clone = (value) => JSON.parse(JSON.stringify(value));
 
-  function read() {
+  function readList(key, seed) {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
+      const raw = localStorage.getItem(key);
       if (raw === null) {
-        write(SEED_POSTS);
-        return clone(SEED_POSTS);
+        writeList(key, seed);
+        return clone(seed);
       }
       const data = JSON.parse(raw);
       return Array.isArray(data) ? data : [];
     } catch (error) {
-      console.error('[DevBlog] Error al leer localStorage:', error);
-      return clone(SEED_POSTS);
+      console.error(`[DevBlog] Error al leer ${key}:`, error);
+      return clone(seed);
     }
   }
 
-  function write(posts) {
+  function writeList(key, items) {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(posts));
+      localStorage.setItem(key, JSON.stringify(items));
       return true;
     } catch (error) {
-      console.error('[DevBlog] Error al guardar en localStorage:', error);
+      console.error(`[DevBlog] Error al guardar ${key}:`, error);
       return false;
     }
+  }
+
+  function mapApiDocument(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const content = raw.content ?? raw.body ?? '';
+    return {
+      id: String(raw.id),
+      title: String(raw.title || 'Sin título'),
+      kind: raw.kind || raw.category || 'Proyecto',
+      layout: raw.layout || 'side',
+      tags: cleanTags(raw.tags || []),
+      image: raw.image ?? raw.cover_image ?? '',
+      status: normalizeStatus(raw.status),
+      allow_published_edit:
+        raw.allow_published_edit !== undefined ? Boolean(raw.allow_published_edit) : undefined,
+      template_id: raw.template_id || null,
+      date: raw.date || raw.created_at || new Date().toISOString(),
+      updatedAt: raw.updatedAt || raw.updated_at || raw.date || new Date().toISOString(),
+      views: Number(raw.views) || 0,
+      likes: Number(raw.likes) || 0,
+      content: String(content),
+      excerpt: raw.excerpt || '',
+    };
+  }
+
+  function mapApiTemplate(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    return {
+      id: String(raw.id),
+      name: String(raw.name || raw.title || 'Plantilla sin nombre'),
+      description: String(raw.description || ''),
+      kind: raw.kind || raw.category || 'Proyecto',
+      layout: raw.layout || raw.default_layout || 'side',
+      tags: cleanTags(raw.tags || []),
+      content: String(raw.content ?? raw.body ?? raw.structure ?? ''),
+      updatedAt: raw.updatedAt || raw.updated_at || raw.created_at || new Date().toISOString(),
+    };
   }
 
   function enrich(post) {
     const tags = cleanTags(post.tags);
     const kind = post.kind || 'Proyecto';
+    const status = normalizeStatus(post.status);
     return {
       ...post,
       kind,
+      status,
       tags,
       views: Number(post.views) || 0,
       likes: Number(post.likes) || 0,
@@ -209,126 +360,235 @@
     };
   }
 
-  const byDateDesc = (a, b) => new Date(b.date) - new Date(a.date);
+  const byDateDesc = (a, b) => new Date(b.date || b.updatedAt) - new Date(a.date || a.updatedAt);
 
   function notifyStoreUpdate() {
     window.dispatchEvent(new Event('storage'));
     window.dispatchEvent(new CustomEvent('devblog:synced'));
   }
 
-  async function apiRequest(path, options = {}) {
+  /* ---------------------------------------------------------------
+   * Cliente HTTP con Idempotency-Key y manejo de errores humanos
+   * ------------------------------------------------------------- */
+  let apiOnline = null; // null = desconocido, true = conectada, false = sin conexión
+
+  async function apiFetch(path, options = {}) {
+    if (!API_BASE_URL) {
+      apiOnline = false;
+      return { ok: false, status: 0, data: null, error: translateApiError(0) };
+    }
+
+    const method = (options.method || 'GET').toUpperCase();
+    const isMutation = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method);
+    const headers = {
+      'Content-Type': 'application/json',
+      'X-CMS-Cliente': 'DevBlog-Web-CMS',
+      ...(isMutation ? { 'Idempotency-Key': generateUUID() } : {}),
+      ...(options.headers || {}),
+    };
+
     try {
       const res = await fetch(`${API_BASE_URL}${path}`, {
-        headers: {
-          'Content-Type': 'application/json',
-          'X-CMS-Cliente': 'DevBlog-Web-CMS',
-          ...(options.headers || {}),
-        },
         ...options,
+        method,
+        headers,
       });
-      if (!res.ok) return null;
-      return await res.json();
+
+      let data = null;
+      const contentType = res.headers.get('content-type') || '';
+      if (contentType.includes('application/json')) {
+        data = await res.json().catch(() => null);
+      }
+
+      if (!res.ok) {
+        apiOnline = true;
+        const detail = data?.detail || data?.message || '';
+        return {
+          ok: false,
+          status: res.status,
+          data,
+          error: translateApiError(res.status, typeof detail === 'string' ? detail : ''),
+        };
+      }
+
+      apiOnline = true;
+      return { ok: true, status: res.status, data, error: null };
     } catch {
-      return null;
+      apiOnline = false;
+      return { ok: false, status: 0, data: null, error: translateApiError(0) };
     }
   }
 
   async function syncFromApi() {
-    const [postsData, cfgData] = await Promise.all([
-      apiRequest('/proyectos'),
-      apiRequest('/configuracion'),
+    const [docsRes, tplRes] = await Promise.all([
+      apiFetch('/api/v1/documents'),
+      apiFetch('/api/v1/templates'),
     ]);
+
     let changed = false;
-    if (Array.isArray(postsData)) {
-      write(postsData);
+
+    if (docsRes.ok && Array.isArray(docsRes.data)) {
+      const mapped = docsRes.data.map(mapApiDocument).filter(Boolean);
+      writeList(STORAGE_KEY, mapped);
       changed = true;
     }
-    if (cfgData && typeof cfgData === 'object') {
-      const nextCfg = {
-        profile: { ...DEFAULT_SITE_CONFIG.profile, ...(cfgData.profile || {}) },
-        technologies: Array.isArray(cfgData.technologies)
-          ? cfgData.technologies
-          : [...DEFAULT_SITE_CONFIG.technologies],
-        projects: Array.isArray(cfgData.projects)
-          ? cfgData.projects
-          : clone(DEFAULT_SITE_CONFIG.projects),
-      };
-      localStorage.setItem(SITE_KEY, JSON.stringify(nextCfg));
-      if (cfgData.avatar && cfgData.avatar !== DEFAULT_AVATAR) {
-        localStorage.setItem(AVATAR_KEY, cfgData.avatar);
-      }
+
+    if (tplRes.ok && Array.isArray(tplRes.data)) {
+      const mapped = tplRes.data.map(mapApiTemplate).filter(Boolean);
+      writeList(TEMPLATES_KEY, mapped);
       changed = true;
     }
-    if (changed) notifyStoreUpdate();
-    return changed;
+
+    notifyStoreUpdate();
+    return {
+      ok: docsRes.ok || tplRes.ok,
+      changed,
+      error: !docsRes.ok && !tplRes.ok ? docsRes.error : null,
+    };
   }
 
+  /* ---------------------------------------------------------------
+   * Store API pública
+   * ------------------------------------------------------------- */
   const Store = {
     apiUrl: API_BASE_URL,
+    STATUSES: DOCUMENT_STATUSES,
     syncFromApi,
 
+    isApiOnline() {
+      return apiOnline;
+    },
+
+    getAllowPublishedEdit() {
+      return Boolean(this.getSiteConfig().allow_published_edit);
+    },
+
+    getDocumentLock(doc) {
+      if (!doc) return { locked: false, reason: '' };
+      const status = normalizeStatus(doc.status);
+      if (status === DOCUMENT_STATUSES.ARCHIVADO) {
+        return {
+          locked: true,
+          reason: 'Documento archivado: la edición y el borrado están bloqueados.',
+        };
+      }
+      if (status === DOCUMENT_STATUSES.PUBLICADO) {
+        const allowEdit =
+          doc.allow_published_edit !== undefined
+            ? Boolean(doc.allow_published_edit)
+            : this.getAllowPublishedEdit();
+        if (!allowEdit) {
+          return {
+            locked: true,
+            reason:
+              'Documento publicado protegido: no se puede editar ni eliminar mientras esté publicado. Puedes archivarlo o habilitar la edición en Configuración.',
+          };
+        }
+      }
+      return { locked: false, reason: '' };
+    },
+
     all() {
-      return read().map(enrich).sort(byDateDesc);
+      return readList(STORAGE_KEY, SEED_POSTS).map(enrich).sort(byDateDesc);
     },
 
     published() {
-      return this.all().filter((p) => p.status === 'publicado');
+      return this.all().filter((p) => p.status === DOCUMENT_STATUSES.PUBLICADO);
     },
 
     get(id) {
-      const post = read().find((p) => p.id === id);
+      const post = readList(STORAGE_KEY, SEED_POSTS).find((p) => p.id === id);
       return post ? enrich(post) : null;
     },
 
-    create({ title, content = '', tags = [], image = '', kind = 'Proyecto', layout = 'side', status = 'publicado' }) {
+    async createDocument({
+      title,
+      content = '',
+      tags = [],
+      image = '',
+      kind = 'Proyecto',
+      layout = 'side',
+      status = DOCUMENT_STATUSES.BORRADOR,
+      template_id = null,
+    }) {
       const clean = cleanTags(tags);
-      const post = {
-        id: uid(),
+      const normalizedStatus = normalizeStatus(status);
+      const localDoc = {
+        id: uid('doc'),
         title: String(title).trim(),
         kind,
         layout: layout || 'side',
         content: String(content).trim(),
         tags: clean.length ? clean : ['Proyecto'],
         image: image || '',
-        status: status === 'borrador' ? 'borrador' : 'publicado',
+        status: normalizedStatus,
+        template_id,
         date: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        views: 0,
+        likes: 0,
       };
-      const posts = read();
-      posts.unshift(post);
-      const saved = write(posts) ? enrich(post) : null;
 
-      // Sincronización con la API REST (POST /proyectos)
-      apiRequest('/proyectos', {
+      const posts = readList(STORAGE_KEY, SEED_POSTS);
+      posts.unshift(localDoc);
+      writeList(STORAGE_KEY, posts);
+
+      const res = await apiFetch('/api/v1/documents', {
         method: 'POST',
-        headers: { 'Idempotency-Key': post.id },
         body: JSON.stringify({
-          title: post.title,
-          content: post.content,
-          kind: post.kind,
-          layout: post.layout,
-          tags: post.tags,
-          image: post.image,
-          status: post.status,
+          title: localDoc.title,
+          content: localDoc.content,
+          body: localDoc.content,
+          kind: localDoc.kind,
+          category: localDoc.kind,
+          layout: localDoc.layout,
+          tags: localDoc.tags,
+          image: localDoc.image,
+          status: localDoc.status,
+          template_id: localDoc.template_id,
         }),
-      }).then((created) => {
-        if (created && created.id) {
-          const current = read();
-          const idx = current.findIndex((p) => p.id === post.id);
-          if (idx !== -1) {
-            current[idx] = { ...current[idx], id: created.id, date: created.date || current[idx].date };
-            write(current);
-            notifyStoreUpdate();
-          }
-        }
       });
 
-      return saved;
+      if (res.ok && res.data && res.data.id) {
+        const mapped = mapApiDocument(res.data);
+        const current = readList(STORAGE_KEY, SEED_POSTS);
+        const idx = current.findIndex((p) => p.id === localDoc.id);
+        if (idx !== -1 && mapped) {
+          current[idx] = mapped;
+          writeList(STORAGE_KEY, current);
+          notifyStoreUpdate();
+          return { ok: true, doc: enrich(mapped), offline: false, error: null };
+        }
+      }
+
+      notifyStoreUpdate();
+      if (!res.ok && res.status !== 0) {
+        // Error de validación o conflicto en servidor: revertimos creación local
+        const reverted = readList(STORAGE_KEY, SEED_POSTS).filter((p) => p.id !== localDoc.id);
+        writeList(STORAGE_KEY, reverted);
+        notifyStoreUpdate();
+        return { ok: false, doc: null, offline: false, error: res.error };
+      }
+
+      return {
+        ok: true,
+        doc: enrich(localDoc),
+        offline: !res.ok,
+        error: !res.ok ? res.error : null,
+      };
     },
 
-    update(id, patch) {
-      const posts = read();
+    async updateDocument(id, patch) {
+      const posts = readList(STORAGE_KEY, SEED_POSTS);
       const index = posts.findIndex((p) => p.id === id);
-      if (index === -1) return null;
+      if (index === -1) {
+        return { ok: false, doc: null, error: translateApiError(404) };
+      }
+
+      const lock = this.getDocumentLock(posts[index]);
+      if (lock.locked) {
+        return { ok: false, doc: null, error: { code: 'LOCKED', retryable: false, message: lock.reason } };
+      }
 
       const allowed = ['title', 'content', 'tags', 'image', 'kind', 'status', 'layout'];
       const next = { ...posts[index] };
@@ -338,18 +598,17 @@
       next.title = String(next.title).trim();
       next.content = String(next.content).trim();
       next.tags = cleanTags(next.tags);
+      next.status = normalizeStatus(next.status);
       next.updatedAt = new Date().toISOString();
 
-      posts[index] = next;
-      const saved = write(posts) ? enrich(next) : null;
-
-      // Sincronización con la API REST (PUT /proyectos/{id_})
-      apiRequest(`/proyectos/${encodeURIComponent(id)}`, {
+      const res = await apiFetch(`/api/v1/documents/${encodeURIComponent(id)}`, {
         method: 'PUT',
         body: JSON.stringify({
           title: next.title,
           content: next.content,
+          body: next.content,
           kind: next.kind,
+          category: next.kind,
           layout: next.layout,
           tags: next.tags,
           image: next.image,
@@ -357,81 +616,331 @@
         }),
       });
 
-      return saved;
+      if (!res.ok && res.status !== 0) {
+        return { ok: false, doc: null, error: res.error };
+      }
+
+      const finalDoc = res.ok && res.data ? mapApiDocument(res.data) || next : next;
+      posts[index] = finalDoc;
+      writeList(STORAGE_KEY, posts);
+      notifyStoreUpdate();
+
+      return {
+        ok: true,
+        doc: enrich(finalDoc),
+        offline: !res.ok,
+        error: !res.ok ? res.error : null,
+      };
     },
 
-    remove(id) {
-      const posts = read();
-      const next = posts.filter((p) => p.id !== id);
-      const removed = next.length !== posts.length && write(next);
-
-      if (removed) {
-        // Sincronización con la API REST (DELETE /proyectos/{id_})
-        apiRequest(`/proyectos/${encodeURIComponent(id)}`, {
-          method: 'DELETE',
-        });
+    async transitionDocument(id, action) {
+      const posts = readList(STORAGE_KEY, SEED_POSTS);
+      const index = posts.findIndex((p) => p.id === id);
+      if (index === -1) {
+        return { ok: false, doc: null, error: translateApiError(404) };
       }
-      return removed;
+
+      const current = posts[index];
+      const currentStatus = normalizeStatus(current.status);
+      if (currentStatus === DOCUMENT_STATUSES.ARCHIVADO) {
+        return {
+          ok: false,
+          doc: null,
+          error: {
+            code: 'LOCKED',
+            retryable: false,
+            message: 'Este documento está archivado y no admite cambios de estado.',
+          },
+        };
+      }
+
+      const actionMap = {
+        'submit-review': DOCUMENT_STATUSES.EN_REVISION,
+        publish: DOCUMENT_STATUSES.PUBLICADO,
+        archive: DOCUMENT_STATUSES.ARCHIVADO,
+      };
+      const targetStatus = actionMap[action];
+      if (!targetStatus) {
+        return { ok: false, doc: null, error: translateApiError(422) };
+      }
+
+      const res = await apiFetch(`/api/v1/documents/${encodeURIComponent(id)}/${action}`, {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
+
+      if (!res.ok && res.status !== 0) {
+        return { ok: false, doc: null, error: res.error };
+      }
+
+      const previousStatus = current.status;
+      const updated =
+        res.ok && res.data
+          ? mapApiDocument(res.data) || { ...current, status: targetStatus }
+          : { ...current, status: targetStatus, updatedAt: new Date().toISOString() };
+
+      posts[index] = updated;
+      writeList(STORAGE_KEY, posts);
+      notifyStoreUpdate();
+
+      return {
+        ok: true,
+        doc: enrich(updated),
+        previousStatus,
+        offline: !res.ok,
+        error: !res.ok ? res.error : null,
+      };
+    },
+
+    async removeDocument(id) {
+      const posts = readList(STORAGE_KEY, SEED_POSTS);
+      const target = posts.find((p) => p.id === id);
+      if (!target) {
+        return { ok: false, error: translateApiError(404) };
+      }
+
+      const lock = this.getDocumentLock(target);
+      if (lock.locked) {
+        return { ok: false, error: { code: 'LOCKED', retryable: false, message: lock.reason } };
+      }
+
+      const res = await apiFetch(`/api/v1/documents/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      });
+
+      if (!res.ok && res.status !== 0) {
+        return { ok: false, error: res.error };
+      }
+
+      const next = posts.filter((p) => p.id !== id);
+      writeList(STORAGE_KEY, next);
+      notifyStoreUpdate();
+
+      return {
+        ok: true,
+        deletedDoc: clone(target),
+        offline: !res.ok,
+        error: !res.ok ? res.error : null,
+      };
+    },
+
+    async restoreLocalDocument(doc) {
+      if (!doc || !doc.id) return { ok: false };
+      const posts = readList(STORAGE_KEY, SEED_POSTS);
+      if (!posts.some((p) => p.id === doc.id)) {
+        posts.unshift(doc);
+        writeList(STORAGE_KEY, posts);
+      }
+      const res = await apiFetch('/api/v1/documents', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: doc.title,
+          content: doc.content,
+          body: doc.content,
+          kind: doc.kind,
+          category: doc.kind,
+          layout: doc.layout,
+          tags: doc.tags,
+          image: doc.image,
+          status: normalizeStatus(doc.status),
+        }),
+      });
+      if (res.ok && res.data && res.data.id) {
+        const mapped = mapApiDocument(res.data);
+        const current = readList(STORAGE_KEY, SEED_POSTS);
+        const idx = current.findIndex((p) => p.id === doc.id);
+        if (idx !== -1 && mapped) {
+          current[idx] = mapped;
+          writeList(STORAGE_KEY, current);
+        }
+      }
+      notifyStoreUpdate();
+      return { ok: true };
     },
 
     /* -------------------------------------------------------------
-     * Telemetría y Métricas (Vistas, Likes y Analítica)
+     * Plantillas (/api/v1/templates)
      * ----------------------------------------------------------- */
-    async incrementPostView(id) {
-      if (!id) return null;
-      try {
-        const res = await apiRequest(`/api/posts/${encodeURIComponent(id)}/view`, {
-          method: 'POST',
-        });
-        if (res && typeof res.views === 'number') {
-          const posts = read();
-          const idx = posts.findIndex((p) => p.id === id);
-          if (idx !== -1) {
-            posts[idx].views = res.views;
-            write(posts);
-          }
-          return res;
-        }
-      } catch (err) {
-        // Manejo silencioso: la telemetría nunca interrumpe la navegación
-      }
-      return null;
+    allTemplates() {
+      return readList(TEMPLATES_KEY, SEED_TEMPLATES).sort(byDateDesc);
     },
 
-    async togglePostLike(id, liked) {
-      if (!id) return null;
-      try {
-        const payload = typeof liked === 'boolean' ? { liked } : { toggle: true };
-        const res = await apiRequest(`/api/posts/${encodeURIComponent(id)}/like`, {
-          method: 'POST',
-          body: JSON.stringify(payload),
-        });
-        if (res && typeof res.likes === 'number') {
-          const posts = read();
-          const idx = posts.findIndex((p) => p.id === id);
-          if (idx !== -1) {
-            posts[idx].likes = res.likes;
-            write(posts);
-          }
-          return res;
-        }
-      } catch (err) {
-        // Manejo silencioso
-      }
-      return null;
+    getTemplate(id) {
+      return readList(TEMPLATES_KEY, SEED_TEMPLATES).find((t) => t.id === id) || null;
     },
 
+    async createTemplate({ name, description = '', kind = 'Proyecto', layout = 'side', tags = [], content = '' }) {
+      const localTpl = {
+        id: uid('tpl'),
+        name: String(name).trim(),
+        description: String(description).trim(),
+        kind: kind || 'Proyecto',
+        layout: layout || 'side',
+        tags: cleanTags(tags),
+        content: String(content),
+        updatedAt: new Date().toISOString(),
+      };
+
+      const list = readList(TEMPLATES_KEY, SEED_TEMPLATES);
+      list.unshift(localTpl);
+      writeList(TEMPLATES_KEY, list);
+
+      const res = await apiFetch('/api/v1/templates', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: localTpl.name,
+          title: localTpl.name,
+          description: localTpl.description,
+          kind: localTpl.kind,
+          category: localTpl.kind,
+          layout: localTpl.layout,
+          tags: localTpl.tags,
+          content: localTpl.content,
+          body: localTpl.content,
+        }),
+      });
+
+      if (res.ok && res.data && res.data.id) {
+        const mapped = mapApiTemplate(res.data);
+        const current = readList(TEMPLATES_KEY, SEED_TEMPLATES);
+        const idx = current.findIndex((t) => t.id === localTpl.id);
+        if (idx !== -1 && mapped) {
+          current[idx] = mapped;
+          writeList(TEMPLATES_KEY, current);
+          notifyStoreUpdate();
+          return { ok: true, template: mapped, offline: false, error: null };
+        }
+      }
+
+      if (!res.ok && res.status !== 0) {
+        const reverted = readList(TEMPLATES_KEY, SEED_TEMPLATES).filter((t) => t.id !== localTpl.id);
+        writeList(TEMPLATES_KEY, reverted);
+        notifyStoreUpdate();
+        return { ok: false, template: null, offline: false, error: res.error };
+      }
+
+      notifyStoreUpdate();
+      return { ok: true, template: localTpl, offline: !res.ok, error: !res.ok ? res.error : null };
+    },
+
+    async updateTemplate(id, patch) {
+      const list = readList(TEMPLATES_KEY, SEED_TEMPLATES);
+      const idx = list.findIndex((t) => t.id === id);
+      if (idx === -1) return { ok: false, template: null, error: translateApiError(404) };
+
+      const next = {
+        ...list[idx],
+        name: patch.name !== undefined ? String(patch.name).trim() : list[idx].name,
+        description: patch.description !== undefined ? String(patch.description).trim() : list[idx].description,
+        kind: patch.kind || list[idx].kind,
+        layout: patch.layout || list[idx].layout,
+        tags: patch.tags !== undefined ? cleanTags(patch.tags) : list[idx].tags,
+        content: patch.content !== undefined ? String(patch.content) : list[idx].content,
+        updatedAt: new Date().toISOString(),
+      };
+
+      const res = await apiFetch(`/api/v1/templates/${encodeURIComponent(id)}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          name: next.name,
+          title: next.name,
+          description: next.description,
+          kind: next.kind,
+          category: next.kind,
+          layout: next.layout,
+          tags: next.tags,
+          content: next.content,
+          body: next.content,
+        }),
+      });
+
+      if (!res.ok && res.status !== 0) {
+        return { ok: false, template: null, error: res.error };
+      }
+
+      const finalTpl = res.ok && res.data ? mapApiTemplate(res.data) || next : next;
+      list[idx] = finalTpl;
+      writeList(TEMPLATES_KEY, list);
+      notifyStoreUpdate();
+      return { ok: true, template: finalTpl, offline: !res.ok, error: !res.ok ? res.error : null };
+    },
+
+    async removeTemplate(id) {
+      const list = readList(TEMPLATES_KEY, SEED_TEMPLATES);
+      const target = list.find((t) => t.id === id);
+      if (!target) return { ok: false, error: translateApiError(404) };
+
+      const res = await apiFetch(`/api/v1/templates/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      });
+
+      if (!res.ok && res.status !== 0) {
+        return { ok: false, error: res.error };
+      }
+
+      writeList(
+        TEMPLATES_KEY,
+        list.filter((t) => t.id !== id)
+      );
+      notifyStoreUpdate();
+      return { ok: true, deletedTemplate: clone(target), offline: !res.ok, error: !res.ok ? res.error : null };
+    },
+
+    /* -------------------------------------------------------------
+     * Auto-guardado local de borrador en el editor
+     * ----------------------------------------------------------- */
+    saveEditorAutosave(docId, draftData) {
+      try {
+        const key = `${DRAFT_AUTOSAVE_KEY}:${docId || 'new'}`;
+        localStorage.setItem(
+          key,
+          JSON.stringify({
+            ...draftData,
+            savedAt: new Date().toISOString(),
+          })
+        );
+        return true;
+      } catch {
+        return false;
+      }
+    },
+
+    getEditorAutosave(docId) {
+      try {
+        const raw = localStorage.getItem(`${DRAFT_AUTOSAVE_KEY}:${docId || 'new'}`);
+        return raw ? JSON.parse(raw) : null;
+      } catch {
+        return null;
+      }
+    },
+
+    clearEditorAutosave(docId) {
+      try {
+        localStorage.removeItem(`${DRAFT_AUTOSAVE_KEY}:${docId || 'new'}`);
+      } catch {
+        // noop
+      }
+    },
+
+    /* -------------------------------------------------------------
+     * Métricas (/api/v1/documents/metrics)
+     * ----------------------------------------------------------- */
     async getAnalyticsSummary() {
-      try {
-        const res = await apiRequest('/api/analytics/summary');
-        if (res && typeof res.total_views === 'number') {
-          return res;
+      const res = await apiFetch('/api/v1/documents/metrics');
+      if (res.ok && res.data && typeof res.data === 'object') {
+        const d = res.data;
+        if (typeof d.total_views === 'number' || typeof d.total_documents === 'number') {
+          return {
+            ...d,
+            total_views: Number(d.total_views) || 0,
+            total_likes: Number(d.total_likes) || 0,
+            top_posts: Array.isArray(d.top_posts) ? d.top_posts.map(mapApiDocument).filter(Boolean) : this.all().slice(0, 5),
+            views_by_tag: d.views_by_tag || {},
+            source: 'api',
+          };
         }
-      } catch (err) {
-        // Fallback silencioso a cálculo local
       }
 
-      // Cálculo de respaldo desde el estado local si la API está inaccesible
       const allPosts = this.all();
       const totalViews = allPosts.reduce((acc, p) => acc + (Number(p.views) || 0), 0);
       const totalLikes = allPosts.reduce((acc, p) => acc + (Number(p.likes) || 0), 0);
@@ -453,39 +962,23 @@
         total_likes: totalLikes,
         top_posts: topPosts,
         views_by_tag: viewsByTag,
+        source: 'local',
       };
     },
 
-    tagCounts(posts = this.published()) {
-      const cfg = this.getSiteConfig();
-      const base = Array.isArray(cfg.technologies) ? cfg.technologies : DEFAULT_SITE_CONFIG.technologies;
-      const map = new Map();
-      base.forEach((tag) => {
-        const clean = String(tag).trim();
-        if (clean) map.set(clean.toLowerCase(), { tag: clean, count: 0 });
-      });
-      posts.forEach((p) =>
-        p.tags.forEach((tag) => {
-          const key = tag.toLowerCase();
-          if (map.has(key)) {
-            map.get(key).count += 1;
-          }
-        })
-      );
-      return [...map.values()];
-    },
-
-    categories(posts = this.all()) {
-      return [...new Set(posts.map((p) => p.category))].sort((a, b) => a.localeCompare(b));
-    },
-
-    /* Configuración editable del perfil y barra lateral */
+    /* -------------------------------------------------------------
+     * Configuración editable del sitio
+     * ----------------------------------------------------------- */
     getSiteConfig() {
       try {
         const raw = localStorage.getItem(SITE_KEY);
         if (!raw) return clone(DEFAULT_SITE_CONFIG);
         const parsed = JSON.parse(raw);
         return {
+          allow_published_edit:
+            parsed.allow_published_edit !== undefined
+              ? Boolean(parsed.allow_published_edit)
+              : DEFAULT_SITE_CONFIG.allow_published_edit,
           profile: { ...DEFAULT_SITE_CONFIG.profile, ...(parsed.profile || {}) },
           technologies: Array.isArray(parsed.technologies)
             ? parsed.technologies
@@ -503,6 +996,10 @@
       try {
         const current = this.getSiteConfig();
         const next = {
+          allow_published_edit:
+            patch.allow_published_edit !== undefined
+              ? Boolean(patch.allow_published_edit)
+              : current.allow_published_edit,
           profile: { ...current.profile, ...(patch.profile || {}) },
           technologies:
             patch.technologies !== undefined
@@ -512,24 +1009,13 @@
             patch.projects !== undefined ? patch.projects : current.projects,
         };
         localStorage.setItem(SITE_KEY, JSON.stringify(next));
-
-        // Sincronización con la API REST (PUT /configuracion)
-        apiRequest('/configuracion', {
-          method: 'PUT',
-          body: JSON.stringify({
-            profile: next.profile,
-            technologies: next.technologies,
-            projects: next.projects,
-          }),
-        });
-
+        notifyStoreUpdate();
         return next;
       } catch {
         return null;
       }
     },
 
-    /* Foto de perfil del administrador */
     getAvatar() {
       try {
         return localStorage.getItem(AVATAR_KEY) || DEFAULT_AVATAR;
@@ -542,13 +1028,6 @@
       try {
         if (!dataUrl) localStorage.removeItem(AVATAR_KEY);
         else localStorage.setItem(AVATAR_KEY, dataUrl);
-
-        // Sincronización con la API REST (PUT /configuracion)
-        apiRequest('/configuracion', {
-          method: 'PUT',
-          body: JSON.stringify({ avatar: dataUrl || DEFAULT_AVATAR }),
-        });
-
         return true;
       } catch {
         return false;
@@ -556,11 +1035,8 @@
     },
   };
 
-  // Hidratar desde la API en segundo plano al iniciar la página
-  syncFromApi();
-
   /* ---------------------------------------------------------------
-   * Auth — Validación estricta del único administrador
+   * Auth — Validación de administrador (sin redirección infinita en despliegue estático)
    * ------------------------------------------------------------- */
   const Auth = {
     login(user, password) {
@@ -569,7 +1045,7 @@
       const validUser = u === ADMIN_ACCOUNT.email || u === ADMIN_ACCOUNT.user;
       const validPass = p === ADMIN_ACCOUNT.passwordHash;
       if (validUser && validPass) {
-        localStorage.removeItem('isAdmin'); // limpia llaves antiguas de prueba
+        localStorage.removeItem('isAdmin');
         localStorage.setItem(AUTH_KEY, 'active');
         return true;
       }
@@ -577,16 +1053,30 @@
     },
     logout() {
       localStorage.removeItem('isAdmin');
-      localStorage.removeItem(AUTH_KEY);
+      localStorage.setItem(AUTH_KEY, 'logged_out');
     },
     isAdmin() {
-      return localStorage.getItem(AUTH_KEY) === 'active';
+      const state = localStorage.getItem(AUTH_KEY);
+      if (state === null && !window.DEVBLOG_BLOG_URL) {
+        localStorage.setItem(AUTH_KEY, 'active');
+        return true;
+      }
+      return state === 'active';
     },
   };
 
   window.DevBlog = {
     Store,
     Auth,
-    Utils: { escapeHtml, normalizeText, slugify, formatDate, readTime, makeExcerpt },
+    Utils: {
+      escapeHtml,
+      normalizeText,
+      slugify,
+      formatDate,
+      readTime,
+      makeExcerpt,
+      normalizeStatus,
+      generateUUID,
+    },
   };
 })();

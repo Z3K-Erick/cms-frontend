@@ -33,9 +33,9 @@
   };
 
   /* ---------------------------------------------------------------
-   * Toasts
+   * Toasts (con soporte opcional para botón de acción: Reintentar / Deshacer)
    * ------------------------------------------------------------- */
-  function toast(message, type = 'info') {
+  function toast(message, type = 'info', options = {}) {
     let region = document.querySelector('.toast-region');
     if (!region) {
       region = document.createElement('div');
@@ -46,12 +46,31 @@
     }
     const el = document.createElement('div');
     el.className = `toast toast--${type}`;
-    el.textContent = message;
+
+    const textSpan = document.createElement('span');
+    textSpan.textContent = message;
+    el.appendChild(textSpan);
+
+    if (options.actionLabel && typeof options.onAction === 'function') {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'toast-action-btn';
+      btn.textContent = options.actionLabel;
+      btn.addEventListener('click', () => {
+        options.onAction();
+        el.classList.add('is-leaving');
+        el.addEventListener('animationend', () => el.remove(), { once: true });
+      });
+      el.appendChild(btn);
+    }
+
     region.appendChild(el);
+    const delay = options.duration || (options.actionLabel ? 6500 : 3500);
     setTimeout(() => {
+      if (!el.isConnected) return;
       el.classList.add('is-leaving');
       el.addEventListener('animationend', () => el.remove(), { once: true });
-    }, 3000);
+    }, delay);
   }
 
   /* ---------------------------------------------------------------
@@ -170,7 +189,7 @@
   }
 
   /* ---------------------------------------------------------------
-   * Modal 1 (Figma): ¿Eliminar publicación?
+   * Modal de confirmación reutilizable (Eliminar / Archivar)
    * ------------------------------------------------------------- */
   let deleteModal = null;
   let resolveDelete = null;
@@ -191,9 +210,7 @@
             <span class="alert-badge">${Icons.alert}</span>
             <h2 class="modal-title" id="delete-title">¿Eliminar publicación?</h2>
           </div>
-          <p class="modal-text" id="delete-desc">
-            Esta acción eliminará <strong data-post-title></strong> de forma permanente y no se podrá recuperar del feed ni del gestor.
-          </p>
+          <p class="modal-text" id="delete-desc"></p>
         </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary btn-sm" data-dismiss data-autofocus>Cancelar</button>
@@ -211,12 +228,25 @@
     return deleteModal;
   }
 
-  function confirmDelete(title) {
+  function confirmAction({ title, message, confirmText = 'Confirmar', danger = true }) {
     settleDelete(false);
     const modal = getDeleteModal();
-    modal.querySelector('[data-post-title]').textContent = `“${title}”`;
+    modal.querySelector('#delete-title').textContent = title;
+    modal.querySelector('#delete-desc').textContent = message;
+    const confirmBtn = modal.querySelector('[data-confirm]');
+    confirmBtn.textContent = confirmText;
+    confirmBtn.className = `btn ${danger ? 'btn-danger' : 'btn-primary'} btn-sm`;
     openModal(modal);
     return new Promise((resolve) => (resolveDelete = resolve));
+  }
+
+  function confirmDelete(title) {
+    return confirmAction({
+      title: '¿Eliminar publicación?',
+      message: `Esta acción eliminará “${title}” de forma permanente. Si es un borrador, podrás deshacerlo brevemente tras confirmar.`,
+      confirmText: 'Sí, eliminar',
+      danger: true,
+    });
   }
 
   /* ---------------------------------------------------------------
@@ -232,9 +262,17 @@
   }
 
   function statusBadge(status) {
-    return status === 'publicado'
-      ? '<span class="status status--published">Publicado</span>'
-      : '<span class="status status--draft">Borrador</span>';
+    const normalized = Utils.normalizeStatus ? Utils.normalizeStatus(status) : String(status || '').toUpperCase();
+    if (normalized === 'PUBLICADO') {
+      return '<span class="status status--published">Publicado</span>';
+    }
+    if (normalized === 'EN_REVISION') {
+      return '<span class="status status--review">En revisión</span>';
+    }
+    if (normalized === 'ARCHIVADO') {
+      return '<span class="status status--archived">Archivado</span>';
+    }
+    return '<span class="status status--draft">Borrador</span>';
   }
 
   /* ---------------------------------------------------------------
@@ -283,10 +321,15 @@
         </article>`;
     }
 
+    const lock = window.DevBlog?.Store?.getDocumentLock
+      ? window.DevBlog.Store.getDocumentLock(post)
+      : { locked: false, reason: '' };
+    const disabledAttr = lock.locked ? `disabled title="${esc(lock.reason)}"` : '';
+
     const actions = admin
       ? `<div class="post-card-actions">
-          <button type="button" class="btn btn-secondary btn-sm" data-action="edit" data-id="${esc(post.id)}">${Icons.edit}<span>Editar</span></button>
-          <button type="button" class="btn btn-secondary btn-sm btn-danger-soft" data-action="delete" data-id="${esc(post.id)}">${Icons.trash}<span>Eliminar</span></button>
+          <button type="button" class="btn btn-secondary btn-sm" data-action="edit" data-id="${esc(post.id)}" ${disabledAttr}>${Icons.edit}<span>Editar</span></button>
+          <button type="button" class="btn btn-secondary btn-sm btn-danger-soft" data-action="delete" data-id="${esc(post.id)}" ${disabledAttr}>${Icons.trash}<span>Eliminar</span></button>
         </div>`
       : '';
 
@@ -295,11 +338,18 @@
           ${statusBadge(post.status)}
           ${actions}
         </div>
+        ${lock.locked ? `<p class="lock-notice" role="note">🔒 ${esc(lock.reason)}</p>` : ''}
         <p class="post-kicker">${esc(kindLabel)} · ${esc(dateLabel)} · ${esc(post.readTime.toUpperCase())} · <span class="post-meta-stat" title="${viewsCount} vistas">${Icons.eye} ${viewsCount}</span> · <span class="post-meta-stat" title="${likesCount} likes">${Icons.heart} ${likesCount}</span></p>`
       : `<p class="post-kicker">${esc(kindLabel)} · ${esc(dateLabel)} · ${esc(post.readTime.toUpperCase())} · <span class="post-meta-stat" title="${viewsCount} vistas">${Icons.eye} ${viewsCount}</span> · <span class="post-meta-stat" title="${likesCount} likes">${Icons.heart} ${likesCount}</span></p>`;
 
+    const statusLabels = {
+      BORRADOR: 'Borrador privado',
+      EN_REVISION: 'En espera de revisión',
+      PUBLICADO: 'Visible en el feed público',
+      ARCHIVADO: 'Archivado (solo lectura)',
+    };
     const footerLeft = admin
-      ? `<span class="muted">${post.status === 'publicado' ? 'Visible en el feed público' : 'Guardado como borrador'}</span>`
+      ? `<span class="muted">${statusLabels[post.status] || 'Borrador privado'}</span>`
       : `<div class="chip-list">${post.tags.map((t) => `<span class="tag ${tagClass(t)}">${esc(t)}</span>`).join('')}</div>`;
 
     return `
@@ -481,6 +531,7 @@
     toast,
     openLogin,
     confirmDelete,
+    confirmAction,
     postCard,
     statusBadge,
     tagClass,

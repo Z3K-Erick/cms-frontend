@@ -4,13 +4,6 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Panel de Administración — {EG} DevBlog</title>
-  <script>
-    // Bloqueo inmediato: nadie puede acceder al panel sin haber iniciado sesión
-    if (localStorage.getItem('devblog:admin:session') !== 'active') {
-      const blogBase = (window.DEVBLOG_BLOG_URL || '../').replace(/\/?$/, '/');
-      window.location.replace(`${blogBase}index.html`);
-    }
-  </script>
   <link rel="icon" type="image/svg+xml" href="assets/images/logo.svg">
   <link rel="stylesheet" href="css/style.css">
   <link rel="stylesheet" href="css/blog.css">
@@ -24,7 +17,7 @@
          ====================================================================== -->
     <aside class="dash-sidebar" aria-label="Panel de control">
       <div class="dash-brand">
-        <a href="../index.html" class="logo" data-blog-link="index.html" aria-label="Ir al blog">
+        <a href="#dashboard" class="logo" aria-label="Ir al inicio del CMS">
           <span class="logo-brace">{</span><span class="logo-letters">EG</span><span class="logo-brace">}</span>
         </a>
       </div>
@@ -32,38 +25,43 @@
       <p class="dash-section-label">Panel de control</p>
 
       <nav class="dash-nav" aria-label="Secciones del panel">
-        <button type="button" class="dash-nav-btn is-active" data-tab="mi-feed">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-            <path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>
-          </svg>
-          <span>Mi Feed</span>
-        </button>
-
-        <button type="button" class="dash-nav-btn" data-tab="gestor">
+        <button type="button" class="dash-nav-btn is-active" data-tab="dashboard">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18"/><path d="M9 16h6"/>
           </svg>
-          <span>Gestor de Publicaciones</span>
+          <span>Dashboard</span>
         </button>
 
-        <button type="button" class="dash-nav-btn" data-tab="perfil">
+        <button type="button" class="dash-nav-btn" data-tab="editor">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-            <circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 5-6 8-6s6.5 2 8 6"/>
+            <path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>
           </svg>
-          <span>Perfil y Sidebar</span>
+          <span>Editor</span>
         </button>
 
-        <button type="button" class="dash-nav-btn" data-tab="metricas">
+        <button type="button" class="dash-nav-btn" data-tab="templates">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9h16"/><path d="M9 20V9"/>
+          </svg>
+          <span>Plantillas</span>
+        </button>
+
+        <button type="button" class="dash-nav-btn" data-tab="settings">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>
+          </svg>
+          <span>Configuración</span>
+        </button>
+
+        <button type="button" class="dash-nav-btn" data-tab="metrics">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/>
           </svg>
-          <span>Métricas / Analytics</span>
+          <span>Métricas</span>
         </button>
       </nav>
 
       <div class="dash-sidebar-bottom">
-        <a href="../index.html" class="dash-visit-link" data-blog-link="index.html">↗ Ir al blog</a>
-
         <div class="dash-user">
           <img src="assets/images/avatar.svg" alt="Foto de perfil de Erick" data-user-avatar>
           <div>
@@ -72,7 +70,6 @@
           </div>
         </div>
 
-        <!-- Opción para subir y actualizar la foto de perfil en cualquier momento -->
         <label class="dash-avatar-btn">
           📷 Cambiar foto de perfil
           <input type="file" id="avatar-upload-input" accept="image/*" class="visually-hidden">
@@ -90,65 +87,149 @@
     <div class="dash-main">
       <header class="dash-topbar">
         <div class="dash-crumbs">
-          Dashboard &nbsp;/&nbsp; <strong id="dash-crumb">Mi Feed</strong>
+          CMS &nbsp;/&nbsp; <strong id="dash-crumb">Dashboard</strong>
         </div>
-        <span class="dash-session">Sesión activa</span>
+        <span class="dash-session" id="api-connection-pill">Sincronizando...</span>
       </header>
 
       <main class="dash-content">
         <div class="dash-header">
           <div>
-            <h1 class="dash-title" id="dash-title">Mi Feed</h1>
+            <h1 class="dash-title" id="dash-title">Dashboard</h1>
             <p class="dash-subtitle" id="dash-subtitle">
-              Tu muro privado para publicar avances rápidos y editar tus posts en caliente.
+              Administra tus documentos, revisa su estado y controla el flujo de publicación.
             </p>
           </div>
-          <button type="button" class="admin-mode-pill" id="header-action-btn">
-            Administrador
+          <button type="button" class="btn btn-primary btn-sm" id="header-action-btn">
+            + Nuevo documento
           </button>
         </div>
 
-        <div class="dash-tabs" role="tablist" aria-label="Vistas del dashboard">
-          <button type="button" class="dash-tab is-active" role="tab" aria-selected="true" data-tab="mi-feed">
-            Mi Feed
+        <div class="dash-tabs" role="tablist" aria-label="Vistas del CMS">
+          <button type="button" class="dash-tab is-active" role="tab" aria-selected="true" data-tab="dashboard">
+            Dashboard
           </button>
-          <button type="button" class="dash-tab" role="tab" aria-selected="false" data-tab="gestor">
-            Gestor de Publicaciones
+          <button type="button" class="dash-tab" role="tab" aria-selected="false" data-tab="editor">
+            Editor
           </button>
-          <button type="button" class="dash-tab" role="tab" aria-selected="false" data-tab="perfil">
-            Perfil y Sidebar
+          <button type="button" class="dash-tab" role="tab" aria-selected="false" data-tab="templates">
+            Plantillas
           </button>
-          <button type="button" class="dash-tab" role="tab" aria-selected="false" data-tab="metricas">
-            Métricas / Analytics
+          <button type="button" class="dash-tab" role="tab" aria-selected="false" data-tab="settings">
+            Configuración
           </button>
+          <button type="button" class="dash-tab" role="tab" aria-selected="false" data-tab="metrics">
+            Métricas
+          </button>
+        </div>
+
+        <!-- Banner de error de red / API con botón de reintento -->
+        <div class="api-error-banner" id="api-error-banner" role="alert" hidden>
+          <span id="api-error-text"></span>
+          <button type="button" class="btn btn-secondary btn-sm" id="api-retry-btn">Reintentar</button>
         </div>
 
         <!-- ==================================================================
-             PESTAÑA 1: "MI FEED" (CREACIÓN Y EDICIÓN EN CALIENTE)
+             VISTA 1: DASHBOARD / LISTA DE DOCUMENTOS
              ================================================================== -->
-        <section class="tab-panel" id="panel-mi-feed" aria-label="Mi Feed">
+        <section class="tab-panel" id="panel-dashboard" aria-label="Dashboard">
+          <div class="table-card">
+            <div class="table-card-head">
+              <h2 class="table-card-title">Documentos del CMS</h2>
+              <span class="muted" id="table-summary">0 en total</span>
+            </div>
 
-          <!-- Caja de publicación rápida -->
+            <div class="table-filters">
+              <div class="table-search-wrap">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <circle cx="11" cy="11" r="7"></circle>
+                  <path d="m20 20-3.5-3.5"></path>
+                </svg>
+                <input type="search" id="table-search" class="input select--sm" placeholder="Buscar por título o etiqueta...">
+              </div>
+
+              <select id="table-status" class="input select select--sm" aria-label="Filtrar por estado">
+                <option value="TODOS">Todos los estados</option>
+                <option value="BORRADOR">Borrador</option>
+                <option value="EN_REVISION">En revisión</option>
+                <option value="PUBLICADO">Publicado</option>
+                <option value="ARCHIVADO">Archivado</option>
+              </select>
+
+              <select id="table-category" class="input select select--sm" aria-label="Filtrar por tipo">
+                <option value="todas">Todas las categorías</option>
+                <option value="Proyecto">Proyecto</option>
+                <option value="Nota">Nota</option>
+                <option value="Guía">Guía</option>
+              </select>
+
+              <select id="table-sort" class="input select select--sm" aria-label="Ordenar por fecha">
+                <option value="recent">Más recientes</option>
+                <option value="oldest">Más antiguos</option>
+              </select>
+            </div>
+
+            <div class="table-wrap" id="dashboard-table-wrap">
+              <table class="posts-table">
+                <thead>
+                  <tr>
+                    <th>Documento</th>
+                    <th>Categoría</th>
+                    <th>Fecha</th>
+                    <th>Estado</th>
+                    <th>Acciones</th>
+                  </tr>
+                </thead>
+                <tbody id="table-body"></tbody>
+              </table>
+            </div>
+
+            <div class="empty-state" id="table-empty" hidden>
+              <p class="empty-state-title" id="table-empty-title">Aún no hay documentos</p>
+              <p id="table-empty-desc">Crea tu primer borrador o parte de una plantilla para empezar a publicar.</p>
+              <button type="button" class="btn btn-primary btn-sm" id="table-empty-action">+ Crear primer documento</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================================================================
+             VISTA 2: EDITOR DE DOCUMENTOS
+             ================================================================== -->
+        <section class="tab-panel" id="panel-editor" aria-label="Editor de Documentos" hidden>
           <div class="composer-card">
             <div class="composer-head">
               <div>
-                <h2 class="composer-title">Crear nueva publicación</h2>
-                <p class="composer-sub">Comparte qué estás construyendo, agrega etiquetas o sube capturas</p>
+                <h2 class="composer-title" id="editor-heading">Nuevo documento</h2>
+                <p class="composer-sub" id="editor-subheading">Redacta tu borrador, aplica formato y gestiona su estado de publicación.</p>
               </div>
-              <span class="composer-badge">Nuevo post</span>
+              <div class="editor-head-meta">
+                <span id="editor-status-badge"></span>
+                <span class="autosave-indicator" id="autosave-indicator" aria-live="polite"></span>
+              </div>
+            </div>
+
+            <div class="lock-banner" id="editor-lock-banner" role="note" hidden>
+              <span id="editor-lock-text"></span>
             </div>
 
             <form class="composer-body" id="composer" novalidate>
-              <div class="field">
-                <label class="label" for="composer-title">Título del post</label>
-                <input class="input" id="composer-title" name="title" placeholder="Escribe el título de tu publicación..." required>
+              <div class="form-grid-2">
+                <div class="field">
+                  <label class="label" for="composer-title">Título del documento</label>
+                  <input class="input" id="composer-title" name="title" placeholder="Escribe un título claro y descriptivo..." required>
+                </div>
+                <div class="field">
+                  <label class="label" for="editor-template-select">Usar plantilla (opcional)</label>
+                  <select class="input select select--sm" id="editor-template-select">
+                    <option value="">Documento en blanco</option>
+                  </select>
+                </div>
               </div>
 
-              <!-- Editor Visual Asistido para el contenido -->
               <div class="field">
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px;">
-                  <label class="label" for="composer-content">Contenido de la publicación</label>
-                  <span class="muted" style="font-size: 0.74rem;">Usa los botones para dar formato o insertar imágenes</span>
+                  <label class="label" for="composer-content">Contenido</label>
+                  <span class="muted" style="font-size: 0.74rem;">Auto-guardado local activo mientras escribes</span>
                 </div>
 
                 <div class="editor-shell" id="composer-editor-shell">
@@ -188,27 +269,27 @@
                     <button type="button" class="tool-btn tool-btn--tip" data-tool="tip" title="Recuadro de aprendizaje">💡 Tip</button>
                     <button type="button" class="tool-btn" data-tool="list" title="Lista">• Lista</button>
                     <span class="tool-sep"></span>
-                    <button type="button" class="tool-btn tool-btn--image" data-tool="image" title="Insertar imagen exactamente en la posición del cursor">
+                    <button type="button" class="tool-btn tool-btn--image" data-tool="image" title="Insertar imagen en la posición del cursor">
                       📷 + Insertar imagen aquí
                     </button>
                   </div>
 
-                  <textarea class="editor-textarea" id="composer-content" name="content" rows="5" placeholder="Escribe aquí tu avance... Puedes usar los botones de arriba para insertar títulos, código o imágenes exactamente donde quieras en el texto."></textarea>
+                  <textarea class="editor-textarea" id="composer-content" name="content" rows="8" placeholder="Escribe aquí el contenido de tu documento..."></textarea>
                   <div class="editor-preview prose" id="composer-preview" hidden></div>
                 </div>
               </div>
 
               <div class="form-grid-2">
                 <div class="field">
-                  <label class="label">Tipo de publicación</label>
-                  <select class="input select select--sm" name="kind">
+                  <label class="label" for="composer-kind">Tipo de documento</label>
+                  <select class="input select select--sm" id="composer-kind" name="kind">
                     <option value="Proyecto">Proyecto</option>
                     <option value="Nota">Nota</option>
                     <option value="Guía">Guía</option>
                   </select>
                 </div>
                 <div class="field">
-                  <label class="label">Posición de la portada</label>
+                  <label class="label" for="composer-layout">Posición de la portada</label>
                   <select class="input select select--sm" name="layout" id="composer-layout">
                     <option value="side">A un costado (Recomendado)</option>
                     <option value="top">Arriba (Banner panorámico)</option>
@@ -235,129 +316,123 @@
               </div>
 
               <div class="composer-foot">
-                <span class="form-hint">Se publica al instante en el feed principal</span>
-                <div class="composer-actions">
-                  <button type="button" class="btn btn-secondary btn-sm" id="composer-cancel">
-                    Cancelar
-                  </button>
-                  <button type="button" class="btn btn-secondary btn-sm" id="composer-draft">
-                    Guardar como borrador
-                  </button>
-                  <button type="submit" class="btn btn-primary btn-sm">
-                    + Publicar avance
-                  </button>
+                <div class="workflow-actions">
+                  <button type="button" class="btn btn-secondary btn-sm" id="editor-cancel-btn">Volver al listado</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="editor-save-draft-btn">Guardar borrador</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="editor-review-btn">Enviar a revisión</button>
+                  <button type="button" class="btn btn-secondary btn-sm btn-danger-soft" id="editor-archive-btn" hidden>Archivar</button>
                 </div>
+                <button type="submit" class="btn btn-primary btn-sm" id="editor-publish-btn">
+                  Publicar documento
+                </button>
+              </div>
+            </form>
+          </div>
+        </section>
+
+        <!-- ==================================================================
+             VISTA 3: PLANTILLAS (/api/v1/templates)
+             ================================================================== -->
+        <section class="tab-panel" id="panel-templates" aria-label="Plantillas" hidden>
+          <div class="composer-card" id="template-form-card" hidden>
+            <div class="composer-head">
+              <div>
+                <h2 class="composer-title" id="template-form-title">Nueva plantilla</h2>
+                <p class="composer-sub">Define una estructura reutilizable para acelerar la creación de documentos.</p>
+              </div>
+            </div>
+            <form class="composer-body" id="template-form" novalidate>
+              <div class="form-grid-2">
+                <div class="field">
+                  <label class="label" for="tpl-name">Nombre de la plantilla</label>
+                  <input class="input" id="tpl-name" name="name" placeholder="Ej. Bitácora semanal" required>
+                </div>
+                <div class="field">
+                  <label class="label" for="tpl-kind">Categoría por defecto</label>
+                  <select class="input select select--sm" id="tpl-kind" name="kind">
+                    <option value="Proyecto">Proyecto</option>
+                    <option value="Nota">Nota</option>
+                    <option value="Guía">Guía</option>
+                  </select>
+                </div>
+              </div>
+              <div class="field">
+                <label class="label" for="tpl-desc">Descripción breve</label>
+                <input class="input" id="tpl-desc" name="description" placeholder="¿Para qué tipo de contenido sirve esta plantilla?">
+              </div>
+              <div class="field">
+                <label class="label" for="tpl-content">Contenido base (Markdown)</label>
+                <textarea class="input textarea" id="tpl-content" name="content" rows="6" placeholder="## 01. Introducción&#10;&#10;Escribe la estructura base..."></textarea>
+              </div>
+              <div class="composer-foot">
+                <button type="button" class="btn btn-secondary btn-sm" id="tpl-cancel-btn">Cancelar</button>
+                <button type="submit" class="btn btn-primary btn-sm" id="tpl-save-btn">Guardar plantilla</button>
               </div>
             </form>
           </div>
 
-          <!-- Lista de publicaciones con edición en caliente -->
-          <div class="myfeed-head">
-            <h2 class="myfeed-title">Mi Feed</h2>
-            <span class="muted" id="my-posts-count">1 publicación</span>
-          </div>
-
-          <div class="feed-list" id="my-posts"></div>
-        </section>
-
-        <!-- ==================================================================
-             PESTAÑA 2: "GESTOR DE PUBLICACIONES" (TABLA)
-             ================================================================== -->
-        <section class="tab-panel" id="panel-gestor" aria-label="Gestor de Publicaciones" hidden>
           <div class="table-card">
             <div class="table-card-head">
-              <h2 class="table-card-title">Listado de publicaciones</h2>
-              <span class="muted" id="table-summary">1 en total</span>
+              <h2 class="table-card-title">Biblioteca de plantillas</h2>
+              <span class="muted" id="templates-count">0 plantillas</span>
             </div>
-
-            <div class="table-filters">
-              <div class="table-search-wrap">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                  <circle cx="11" cy="11" r="7"></circle>
-                  <path d="m20 20-3.5-3.5"></path>
-                </svg>
-                <input type="search" id="table-search" class="input select--sm" placeholder="Buscar por título o tag...">
-              </div>
-
-              <select id="table-status" class="input select select--sm" aria-label="Filtrar por estado">
-                <option value="todos">Todos</option>
-                <option value="publicado">Publicados</option>
-                <option value="borrador">Borradores</option>
-              </select>
-
-              <select id="table-category" class="input select select--sm" aria-label="Filtrar por tipo">
-                <option value="todas">Categorías</option>
-                <option value="Proyecto">Proyecto</option>
-                <option value="Nota">Nota</option>
-                <option value="Guía">Guía</option>
-              </select>
-
-              <select id="table-sort" class="input select select--sm" aria-label="Ordenar por fecha">
-                <option value="recent">Recientes</option>
-                <option value="oldest">Antiguos</option>
-              </select>
-            </div>
-
-            <div class="table-wrap">
-              <table class="posts-table">
-                <thead>
-                  <tr>
-                    <th>Título del post</th>
-                    <th>Categoría</th>
-                    <th>Fecha de creación</th>
-                    <th>Estado</th>
-                    <th>Acciones</th>
-                  </tr>
-                </thead>
-                <tbody id="table-body"></tbody>
-              </table>
-
-              <div class="empty-state" id="table-empty" hidden>
-                <p class="empty-state-title">Sin coincidencias</p>
-                <p>No hay publicaciones que coincidan con el filtro actual.</p>
-              </div>
+            <div class="templates-grid" id="templates-list"></div>
+            <div class="empty-state" id="templates-empty" hidden>
+              <p class="empty-state-title">Todavía no tienes plantillas</p>
+              <p>Crea una plantilla reutilizable para redactar tus documentos más rápido y con formato consistente.</p>
+              <button type="button" class="btn btn-primary btn-sm" id="templates-empty-action">+ Crear primera plantilla</button>
             </div>
           </div>
         </section>
 
         <!-- ==================================================================
-             PESTAÑA 3: "PERFIL Y SIDEBAR" (EDITAR TARJETAS LATERALES)
+             VISTA 4: CONFIGURACIÓN (CONTRATOS DE EDICIÓN Y PERFIL)
              ================================================================== -->
-        <section class="tab-panel" id="panel-perfil" aria-label="Perfil y Barra Lateral" hidden>
+        <section class="tab-panel" id="panel-settings" aria-label="Configuración" hidden>
           <div class="composer-card">
             <div class="composer-head">
               <div>
-                <h2 class="composer-title">1. Tarjeta de Perfil</h2>
-                <p class="composer-sub">Edita tu nombre, descripción, ubicación, foto y enlace de GitHub</p>
+                <h2 class="composer-title">Reglas de edición y conexión API</h2>
+                <p class="composer-sub">Controla los bloqueos de documentos publicados y verifica la conexión con el backend.</p>
+              </div>
+            </div>
+            <form class="composer-body" id="dash-contract-form" novalidate>
+              <label class="contract-toggle-row">
+                <input type="checkbox" id="cfg-allow-published-edit">
+                <span>
+                  <strong>Permitir editar y borrar documentos publicados</strong>
+                  <small class="muted" style="display:block;">Cuando está desactivado, los documentos en estado PUBLICADO quedan protegidos contra modificaciones accidentales.</small>
+                </span>
+              </label>
+              <div class="composer-foot">
+                <span class="form-hint">Endpoint activo: <code id="cfg-api-url-display"></code></span>
+                <button type="submit" class="btn btn-primary btn-sm">Guardar configuración</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="composer-card">
+            <div class="composer-head">
+              <div>
+                <h2 class="composer-title">Perfil de Administrador</h2>
+                <p class="composer-sub">Edita tu nombre, rol, descripción y enlace de GitHub</p>
               </div>
             </div>
             <form class="composer-body" id="dash-profile-form" novalidate>
-              <div style="display:flex;align-items:center;gap:14px;">
-                <div class="profile-avatar-circle" style="width:52px;height:52px;">
-                  <img src="assets/images/avatar.svg" alt="Foto de perfil" data-user-avatar>
-                </div>
-                <label class="btn btn-secondary btn-sm">
-                  📷 Subir nueva foto de perfil
-                  <input type="file" id="dash-avatar-file" accept="image/*" class="visually-hidden">
-                </label>
-              </div>
-
               <div class="form-grid-2">
                 <div class="field">
                   <label class="label" for="prof-name">Nombre</label>
                   <input class="input" id="prof-name" name="name" required>
                 </div>
                 <div class="field">
-                  <label class="label" for="prof-role">Rol / Subtítulo en artículos</label>
+                  <label class="label" for="prof-role">Rol / Subtítulo</label>
                   <input class="input" id="prof-role" name="role">
                 </div>
               </div>
-
               <div class="field">
                 <label class="label" for="prof-bio">Descripción corta</label>
                 <textarea class="input textarea" id="prof-bio" name="bio" rows="2" style="min-height:70px;"></textarea>
               </div>
-
               <div class="form-grid-2">
                 <div class="field">
                   <label class="label" for="prof-location">Ubicación</label>
@@ -368,59 +443,22 @@
                   <input class="input" id="prof-github" name="githubUrl" placeholder="https://github.com/Z3K-Erick">
                 </div>
               </div>
-
               <div class="composer-foot">
-                <span class="form-hint">Se refleja inmediatamente en la barra lateral del blog</span>
-                <button type="submit" class="btn btn-primary btn-sm">Guardar perfil</button>
-              </div>
-            </form>
-          </div>
-
-          <div class="composer-card">
-            <div class="composer-head">
-              <div>
-                <h2 class="composer-title">2. Filtrar por tecnología</h2>
-                <p class="composer-sub">Agrega o quita las etiquetas que aparecen en el recuadro "Filtrar por tecnología"</p>
-              </div>
-            </div>
-            <form class="composer-body" id="dash-tech-form" novalidate>
-              <div class="field">
-                <label class="label">Tecnologías visibles</label>
-                <div id="dash-tech-tags"></div>
-              </div>
-              <div class="composer-foot">
-                <span class="form-hint">Escribe una tecnología y presiona Enter, o elimínala con ×</span>
-                <button type="submit" class="btn btn-primary btn-sm">Guardar tecnologías</button>
-              </div>
-            </form>
-          </div>
-
-          <div class="composer-card">
-            <div class="composer-head">
-              <div>
-                <h2 class="composer-title">3. En construcción</h2>
-                <p class="composer-sub">Edita o agrega los proyectos que muestras en la tarjeta "En construcción"</p>
-              </div>
-              <button type="button" class="btn btn-secondary btn-sm" id="dash-add-project">+ Agregar proyecto</button>
-            </div>
-            <form class="composer-body" id="dash-build-form" novalidate>
-              <div class="build-edit-list" id="dash-build-list"></div>
-              <div class="composer-foot">
-                <span class="form-hint">Puedes cambiar el icono (ej. &lt;/&gt;, ⚡, ▦), el nombre y la descripción</span>
-                <button type="submit" class="btn btn-primary btn-sm">Guardar En construcción</button>
+                <span class="form-hint">Se refleja en el encabezado del panel</span>
+                <button type="submit" class="btn btn-secondary btn-sm">Guardar perfil</button>
               </div>
             </form>
           </div>
         </section>
 
         <!-- ==================================================================
-             PESTAÑA 4: "MÉTRICAS / ANALYTICS" (TELEMETRÍA Y RENDIMIENTO)
+             VISTA 5: MÉTRICAS / ANALYTICS
              ================================================================== -->
-        <section class="tab-panel" id="panel-metricas" aria-label="Métricas y Analytics" hidden>
+        <section class="tab-panel" id="panel-metrics" aria-label="Métricas y Analytics" hidden>
           <div class="analytics-shell" id="analytics-root">
             <div class="empty-state">
               <p class="empty-state-title">Cargando métricas...</p>
-              <p>Conectando con la API de telemetría de {EG} DevBlog.</p>
+              <p>Consultando telemetría de documentos.</p>
             </div>
           </div>
         </section>
@@ -474,6 +512,7 @@
     </div>
   </div>
 
+  <!-- js/config.js SIEMPRE antes que js/store.js -->
   <script src="js/config.js"></script>
   <script src="js/store.js"></script>
   <script src="js/markdown.js"></script>
