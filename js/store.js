@@ -389,7 +389,7 @@
     };
 
     const controller = new AbortController();
-    const timeoutMs = options.timeoutMs ?? 4000;
+    const timeoutMs = options.timeoutMs ?? 15000;
     const timer = setTimeout(() => controller.abort(), timeoutMs);
 
     try {

@@ -19,7 +19,7 @@ Frontend estático del panel de administración del CMS, conectado a `cms-core-a
 La URL del backend se define en `js/config.js` mediante `window.CMS_API_URL` (cargado antes que `js/store.js` en `index.html`):
 
 - **Local** (`localhost`, `127.0.0.1` o `file:`): `http://127.0.0.1:8001`
-- **Producción** (cualquier otro dominio): `https://cms-core-api.onrender.com`
+- **Producción** (cualquier otro dominio): `https://cms-back-5izr.onrender.com`
 
 Todas las mutaciones (`POST`, `PUT`, `DELETE`) envían automáticamente la cabecera `Idempotency-Key` (UUID v4) y respetan los bloqueos de contrato (`ARCHIVADO` y `PUBLICADO` cuando `allow_published_edit == false`).
 
@@ -38,4 +38,4 @@ Todas las rutas a `css/`, `js/` y `assets/` son relativas, por lo que puedes pub
   - **Build command:** *(vacío)*
   - **Publish directory:** `.`
 
-Si tu API en producción tiene una URL distinta a `https://cms-core-api.onrender.com`, actualiza el valor de producción en `js/config.js`.
+Si tu API en producción tiene una URL distinta a `https://cms-back-5izr.onrender.com`, actualiza el valor de producción en `js/config.js`.

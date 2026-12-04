@@ -1,7 +1,7 @@
 /**
  * Configuración automática del endpoint de la API para el Panel CMS.
  * - Local (localhost / 127.0.0.1): http://127.0.0.1:8001
- * - Producción: https://cms-core-api.onrender.com
+ * - Producción: https://cms-back-5izr.onrender.com
  */
 (function () {
   'use strict';
@@ -19,5 +19,5 @@
 
   window.CMS_API_URL = isLocal
     ? 'http://127.0.0.1:8001'
-    : 'https://cms-core-api.onrender.com';
+    : 'https://cms-back-5izr.onrender.com';
 })();
