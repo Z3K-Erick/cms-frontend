@@ -3,13 +3,16 @@
    Paleta slate (azul medianoche) con acentos índigo y cian.
    ========================================================================== */
 
-:root {
+:root,
+[data-theme="blue"] {
   /* Superficies */
   --bg: #0f172a;
   --bg-deep: #0b1222;
   --surface: #1e293b;
   --surface-hover: #243247;
   --surface-sunken: #111a2e;
+  --topbar-bg: rgba(15, 23, 42, 0.88);
+  --nav-hover-bg: rgba(255, 255, 255, 0.04);
 
   /* Bordes */
   --border: #2a3850;
@@ -20,12 +23,15 @@
   --text-soft: #cbd5e1;
   --text-muted: #94a3b8;
   --text-faint: #64748b;
+  --logo-text: #ffffff;
 
   /* Acentos */
   --primary: #6366f1;
   --primary-hover: #4f46e5;
   --primary-soft: rgba(99, 102, 241, 0.14);
   --primary-text: #a5b4fc;
+  --primary-btn-text: #ffffff;
+  --primary-glow: rgba(99, 102, 241, 0.7);
   --cyan: #22d3ee;
   --success: #22c55e;
   --warning: #f59e0b;
@@ -46,6 +52,72 @@
   --header-h: 64px;
   --container: 1160px;
   --ease: 180ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+[data-theme="light"] {
+  --bg: #f8fafc;
+  --bg-deep: #ffffff;
+  --surface: #ffffff;
+  --surface-hover: #f1f5f9;
+  --surface-sunken: #f1f5f9;
+  --topbar-bg: rgba(255, 255, 255, 0.9);
+  --nav-hover-bg: rgba(15, 23, 42, 0.04);
+
+  --border: #e2e8f0;
+  --border-strong: #cbd5e1;
+
+  --text: #0f172a;
+  --text-soft: #334155;
+  --text-muted: #475569;
+  --text-faint: #64748b;
+  --logo-text: #0f172a;
+
+  --primary: #4f46e5;
+  --primary-hover: #4338ca;
+  --primary-soft: rgba(79, 70, 229, 0.1);
+  --primary-text: #4338ca;
+  --primary-btn-text: #ffffff;
+  --primary-glow: rgba(79, 70, 229, 0.35);
+  --cyan: #0891b2;
+  --success: #16a34a;
+  --warning: #d97706;
+  --danger: #dc2626;
+
+  --shadow: 0 10px 30px -10px rgba(15, 23, 42, 0.12);
+  --ring: 0 0 0 3px rgba(79, 70, 229, 0.25);
+}
+
+[data-theme="dark"] {
+  --bg: #0a0a0a;
+  --bg-deep: #050505;
+  --surface: #141414;
+  --surface-hover: #1f1f1f;
+  --surface-sunken: #0f0f0f;
+  --topbar-bg: rgba(10, 10, 10, 0.9);
+  --nav-hover-bg: rgba(255, 255, 255, 0.06);
+
+  --border: #262626;
+  --border-strong: #3a3a3a;
+
+  --text: #fafafa;
+  --text-soft: #d4d4d4;
+  --text-muted: #a3a3a3;
+  --text-faint: #737373;
+  --logo-text: #ffffff;
+
+  --primary: #f5f5f5;
+  --primary-hover: #e5e5e5;
+  --primary-soft: rgba(255, 255, 255, 0.12);
+  --primary-text: #fafafa;
+  --primary-btn-text: #0a0a0a;
+  --primary-glow: rgba(255, 255, 255, 0.22);
+  --cyan: #a3a3a3;
+  --success: #22c55e;
+  --warning: #f59e0b;
+  --danger: #ef4444;
+
+  --shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.85);
+  --ring: 0 0 0 3px rgba(255, 255, 255, 0.22);
 }
 
 /* --------------------------------------------------------------------------
@@ -177,13 +249,13 @@ ol {
 }
 
 .logo-letters {
-  color: #fff;
+  color: var(--logo-text, #fff);
   transition: color var(--ease);
 }
 
 .logo:hover .logo-brace,
 .logo:focus-visible .logo-brace {
-  color: #fff;
+  color: var(--logo-text, #fff);
 }
 
 .logo:hover .logo-letters,
@@ -385,12 +457,12 @@ ol {
 
 .btn-primary {
   background: var(--primary);
-  color: #fff;
+  color: var(--primary-btn-text, #fff);
 }
 
 .btn-primary:hover {
   background: var(--primary-hover);
-  box-shadow: 0 6px 18px -6px rgba(99, 102, 241, 0.7);
+  box-shadow: 0 6px 18px -6px var(--primary-glow, rgba(99, 102, 241, 0.7));
 }
 
 .btn-secondary {

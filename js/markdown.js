@@ -215,6 +215,49 @@
       const line = lines[i];
       let m;
 
+      // Bloques de alineación limpia: :::left|center|right ... ::: o <div style="text-align:...">
+      if ((m = line.match(/^:::\s*(left|center|right)\s+(.+?)\s*:::\s*$/i))) {
+        flush();
+        const align = m[1].toLowerCase();
+        const inner = render(m[2]).html;
+        out.push(`<div class="prose-align prose-align--${align}">${inner}</div>`);
+        i++;
+        continue;
+      }
+
+      if ((m = line.match(/^:::\s*(left|center|right)\s*$/i))) {
+        flush();
+        const align = m[1].toLowerCase();
+        const buffer = [];
+        i++;
+        while (i < lines.length && !/^:::\s*$/.test(lines[i])) buffer.push(lines[i++]);
+        if (i < lines.length) i++; // cierre :::
+        const inner = render(buffer.join('\n')).html;
+        out.push(`<div class="prose-align prose-align--${align}">${inner}</div>`);
+        continue;
+      }
+
+      if ((m = line.match(/^<div\s+style=["']\s*text-align\s*:\s*(left|center|right)\s*;?\s*["']\s*>(.+?)<\/div>\s*$/i))) {
+        flush();
+        const align = m[1].toLowerCase();
+        const inner = render(m[2]).html;
+        out.push(`<div class="prose-align prose-align--${align}">${inner}</div>`);
+        i++;
+        continue;
+      }
+
+      if ((m = line.match(/^<div\s+style=["']\s*text-align\s*:\s*(left|center|right)\s*;?\s*["']\s*>\s*$/i))) {
+        flush();
+        const align = m[1].toLowerCase();
+        const buffer = [];
+        i++;
+        while (i < lines.length && !/^<\/div>\s*$/i.test(lines[i])) buffer.push(lines[i++]);
+        if (i < lines.length) i++; // cierre </div>
+        const inner = render(buffer.join('\n')).html;
+        out.push(`<div class="prose-align prose-align--${align}">${inner}</div>`);
+        continue;
+      }
+
       // Bloque de código ```lang archivo
       if ((m = line.match(/^```\s*([\w+#.-]*)\s*(.*)$/))) {
         flush();

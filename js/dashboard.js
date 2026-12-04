@@ -51,14 +51,117 @@
     metricas: 'metrics',
   };
 
-  const FONT_FAMILIES = {
-    sans: "'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
-    serif: "Georgia, 'Merriweather', 'Times New Roman', serif",
-    humanist: "'Segoe UI', Verdana, Geneva, sans-serif",
-    mono: "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+  const FONT_CATALOG = [
+    {
+      id: 'inter',
+      label: 'Inter',
+      category: 'Sans',
+      keywords: 'sans moderna',
+      stack: "'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+    },
+    {
+      id: 'plus-jakarta-sans',
+      label: 'Plus Jakarta Sans',
+      category: 'Sans',
+      keywords: 'sans moderna',
+      stack: "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif",
+    },
+    {
+      id: 'dm-sans',
+      label: 'DM Sans',
+      category: 'Sans',
+      keywords: 'sans geometrica',
+      stack: "'DM Sans', system-ui, -apple-system, sans-serif",
+    },
+    {
+      id: 'open-sans',
+      label: 'Open Sans',
+      category: 'Sans',
+      keywords: 'sans humanista',
+      stack: "'Open Sans', system-ui, -apple-system, sans-serif",
+    },
+    {
+      id: 'merriweather',
+      label: 'Merriweather',
+      category: 'Editorial Serif',
+      keywords: 'serif editorial lectura',
+      stack: "'Merriweather', Georgia, 'Times New Roman', serif",
+    },
+    {
+      id: 'lora',
+      label: 'Lora',
+      category: 'Editorial Serif',
+      keywords: 'serif editorial',
+      stack: "'Lora', Georgia, 'Times New Roman', serif",
+    },
+    {
+      id: 'playfair-display',
+      label: 'Playfair Display',
+      category: 'Editorial Serif',
+      keywords: 'serif editorial titulos',
+      stack: "'Playfair Display', Georgia, 'Times New Roman', serif",
+    },
+    {
+      id: 'ibm-plex-mono',
+      label: 'IBM Plex Mono (Render)',
+      category: 'Monoespaciadas / Técnicas',
+      keywords: 'mono tecnica render code',
+      stack: "'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+    },
+    {
+      id: 'jetbrains-mono',
+      label: 'JetBrains Mono',
+      category: 'Monoespaciadas / Técnicas',
+      keywords: 'mono tecnica code',
+      stack: "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+    },
+    {
+      id: 'space-mono',
+      label: 'Space Mono',
+      category: 'Monoespaciadas / Técnicas',
+      keywords: 'mono tecnica retro',
+      stack: "'Space Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+    },
+    {
+      id: 'space-grotesk',
+      label: 'Space Grotesk',
+      category: 'Display modernas',
+      keywords: 'display moderna tech',
+      stack: "'Space Grotesk', system-ui, -apple-system, sans-serif",
+    },
+    {
+      id: 'outfit',
+      label: 'Outfit',
+      category: 'Display modernas',
+      keywords: 'display moderna geometrica',
+      stack: "'Outfit', system-ui, -apple-system, sans-serif",
+    },
+  ];
+
+  const FONT_FAMILIES = Object.fromEntries(FONT_CATALOG.map((f) => [f.id, f.stack]));
+  const FONT_ALIASES = {
+    sans: 'inter',
+    serif: 'merriweather',
+    humanist: 'open-sans',
+    mono: 'jetbrains-mono',
   };
 
+  function normalizeFontKey(val) {
+    const raw = String(val || '').trim().toLowerCase();
+    if (FONT_FAMILIES[raw]) return raw;
+    if (FONT_ALIASES[raw]) return FONT_ALIASES[raw];
+    const byLabel = FONT_CATALOG.find((f) => f.label.toLowerCase() === raw);
+    return byLabel ? byLabel.id : 'inter';
+  }
+
+  function normalizeTextAlign(val) {
+    const raw = String(val || '').trim().toLowerCase();
+    return raw === 'center' || raw === 'right' ? raw : 'left';
+  }
+
   const SIDEBAR_STORAGE_KEY = 'devblog_sidebar_collapsed';
+  const THEME_STORAGE_KEY = 'devblog_theme';
+  const VALID_THEMES = new Set(['blue', 'light', 'dark']);
 
   const state = {
     tab: 'dashboard',
@@ -68,10 +171,12 @@
     modalPendingImage: '',
     autosaveTimer: null,
     lastRetryFn: null,
+    apiErrorDismissed: false,
     livePreviewOpen: false,
     styleConfig: {
-      fontFamily: 'sans',
+      fontFamily: 'inter',
       fontSize: 16,
+      textAlign: 'left',
     },
     pendingDeleteIds: new Set(),
     pendingDeleteTimers: new Map(),
@@ -80,17 +185,49 @@
   const $ = (sel) => document.querySelector(sel);
 
   /* ---------------------------------------------------------------
+   * Selector de 3 temas (Azul predeterminado, Claro, Oscuro puro)
+   * ------------------------------------------------------------- */
+  function applyTheme(theme, persist = true) {
+    const next = VALID_THEMES.has(theme) ? theme : 'blue';
+    document.documentElement.setAttribute('data-theme', next);
+    document.querySelectorAll('[data-theme-option]').forEach((btn) => {
+      const active = btn.dataset.themeOption === next;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+    if (persist) {
+      try {
+        localStorage.setItem(THEME_STORAGE_KEY, next);
+      } catch {
+        // noop
+      }
+    }
+  }
+
+  try {
+    applyTheme(localStorage.getItem(THEME_STORAGE_KEY) || 'blue', false);
+  } catch {
+    applyTheme('blue', false);
+  }
+
+  document.querySelectorAll('[data-theme-option]').forEach((btn) => {
+    btn.addEventListener('click', () => applyTheme(btn.dataset.themeOption));
+  });
+
+  /* ---------------------------------------------------------------
    * Sidebar plegable con persistencia en localStorage
    * ------------------------------------------------------------- */
   const dashShell = $('.dash-shell');
   const sidebarCollapseBtn = $('#sidebar-collapse-btn');
   const sidebarExpandBtn = $('#sidebar-expand-btn');
+  const topbarLogo = $('#topbar-logo');
 
   function setSidebarCollapsed(collapsed, persist = true) {
     if (!dashShell) return;
     dashShell.classList.toggle('is-sidebar-collapsed', collapsed);
     if (sidebarCollapseBtn) sidebarCollapseBtn.setAttribute('aria-expanded', String(!collapsed));
     if (sidebarExpandBtn) sidebarExpandBtn.hidden = !collapsed;
+    if (topbarLogo) topbarLogo.hidden = !collapsed;
     if (persist) {
       try {
         localStorage.setItem(SIDEBAR_STORAGE_KEY, String(collapsed));
@@ -171,15 +308,18 @@
   }
 
   $('#api-connection-pill')?.addEventListener('click', () => {
+    state.apiErrorDismissed = false;
     updateConnectionPill(true);
     refreshFromApi(true);
   });
 
   function showApiError(error, retryFn) {
     if (!error) return;
+    state.lastRetryFn = typeof retryFn === 'function' ? retryFn : null;
+    if (state.apiErrorDismissed) return;
+
     const banner = $('#api-error-banner');
     const text = $('#api-error-text');
-    state.lastRetryFn = typeof retryFn === 'function' ? retryFn : null;
 
     if (banner && text) {
       text.textContent = error.message;
@@ -200,12 +340,18 @@
   }
 
   $('#api-retry-btn')?.addEventListener('click', async () => {
+    state.apiErrorDismissed = false;
     hideApiError();
     if (state.lastRetryFn) {
       await state.lastRetryFn();
     } else {
       await refreshFromApi();
     }
+  });
+
+  $('#api-dismiss-btn')?.addEventListener('click', () => {
+    state.apiErrorDismissed = true;
+    hideApiError();
   });
 
   function applyRoute(route) {
@@ -374,27 +520,47 @@
 
   function applyEditorTypography() {
     const tx = $('#composer-content');
-    const fontSelect = $('#editor-font-family');
+    const fontLabelEl = $('#editor-font-picker-label');
     const sizeInput = $('#editor-font-size');
-    const familyKey = FONT_FAMILIES[state.styleConfig.fontFamily] ? state.styleConfig.fontFamily : 'sans';
+    const familyKey = normalizeFontKey(state.styleConfig.fontFamily);
     const fontSize = clampFontSize(state.styleConfig.fontSize);
+    const textAlign = normalizeTextAlign(state.styleConfig.textAlign);
+    const fontMeta = FONT_CATALOG.find((f) => f.id === familyKey) || FONT_CATALOG[0];
 
     state.styleConfig.fontFamily = familyKey;
     state.styleConfig.fontSize = fontSize;
+    state.styleConfig.textAlign = textAlign;
 
-    if (fontSelect) fontSelect.value = familyKey;
+    if (fontLabelEl) {
+      fontLabelEl.textContent = fontMeta.label;
+      fontLabelEl.style.fontFamily = fontMeta.stack;
+    }
     if (sizeInput) sizeInput.value = String(fontSize);
 
-    const stack = FONT_FAMILIES[familyKey];
+    document.querySelectorAll('.font-picker-option').forEach((opt) => {
+      const active = opt.dataset.fontId === familyKey;
+      opt.classList.toggle('is-active', active);
+      opt.setAttribute('aria-selected', String(active));
+    });
+
+    document.querySelectorAll('[data-align]').forEach((btn) => {
+      const active = btn.dataset.align === textAlign;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+
+    const stack = fontMeta.stack;
     if (tx) {
       tx.style.fontFamily = stack;
       tx.style.fontSize = `${fontSize}px`;
+      tx.style.textAlign = textAlign;
     }
 
     const previewArticle = $('#live-preview-article');
     if (previewArticle) {
       previewArticle.style.setProperty('--doc-font-family', stack);
       previewArticle.style.setProperty('--doc-font-size', `${fontSize}px`);
+      previewArticle.style.setProperty('--doc-text-align', textAlign);
     }
   }
 
@@ -473,10 +639,15 @@
     const toolBtns = shellEl.querySelectorAll('[data-tool]');
     const sizeMenuBtn = $('#editor-selection-size-btn');
     const sizeMenu = $('#editor-selection-size-menu');
-    const fontSelect = $('#editor-font-family');
+    const fontPickerWrap = $('#editor-font-picker');
+    const fontPickerBtn = $('#editor-font-picker-btn');
+    const fontPickerMenu = $('#editor-font-picker-menu');
+    const fontSearchInput = $('#editor-font-search');
+    const fontListEl = $('#editor-font-list');
     const fontSizeInput = $('#editor-font-size');
     const fontDecBtn = $('#editor-font-dec');
     const fontIncBtn = $('#editor-font-inc');
+    const alignBtns = shellEl.querySelectorAll('[data-align]');
     const dropWrap = $('#editor-drop-wrap');
     const dropOverlay = $('#editor-drop-overlay');
 
@@ -523,14 +694,111 @@
         sizeMenu.hidden = true;
         sizeMenuBtn?.setAttribute('aria-expanded', 'false');
       }
+      if (fontPickerMenu && !fontPickerMenu.hidden && !e.target.closest('#editor-font-picker')) {
+        fontPickerMenu.hidden = true;
+        fontPickerBtn?.setAttribute('aria-expanded', 'false');
+      }
     });
 
-    // Selector de familia tipográfica y tamaño base
-    fontSelect?.addEventListener('change', () => {
-      state.styleConfig.fontFamily = fontSelect.value;
+    // Catálogo de 12 tipografías con buscador rápido en vivo
+    function renderFontPickerList(query = '') {
+      if (!fontListEl) return;
+      const q = query.trim().toLowerCase();
+      const filtered = FONT_CATALOG.filter((f) => {
+        if (!q) return true;
+        const haystack = `${f.label} ${f.category} ${f.keywords} ${f.id}`.toLowerCase();
+        return haystack.includes(q);
+      });
+
+      if (!filtered.length) {
+        fontListEl.innerHTML = '<div class="font-picker-empty">Sin resultados para esa búsqueda</div>';
+        return;
+      }
+
+      const groups = [];
+      const seen = new Map();
+      filtered.forEach((f) => {
+        if (!seen.has(f.category)) {
+          const list = [];
+          seen.set(f.category, list);
+          groups.push([f.category, list]);
+        }
+        seen.get(f.category).push(f);
+      });
+
+      fontListEl.innerHTML = groups
+        .map(
+          ([cat, items]) =>
+            `<div class="font-picker-group">${esc(cat)}</div>` +
+            items
+              .map((f) => {
+                const active = f.id === state.styleConfig.fontFamily;
+                return `<button type="button" class="font-picker-option${active ? ' is-active' : ''}" role="option" aria-selected="${active}" data-font-id="${esc(f.id)}" style="font-family: ${esc(f.stack)}">${esc(f.label)}</button>`;
+              })
+              .join('')
+        )
+        .join('');
+    }
+
+    renderFontPickerList('');
+
+    fontPickerBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (textarea.disabled || !fontPickerMenu) return;
+      const opening = fontPickerMenu.hidden;
+      fontPickerMenu.hidden = !opening;
+      fontPickerBtn.setAttribute('aria-expanded', String(opening));
+      if (opening && fontSearchInput) {
+        fontSearchInput.value = '';
+        renderFontPickerList('');
+        requestAnimationFrame(() => fontSearchInput.focus());
+      }
+    });
+
+    fontSearchInput?.addEventListener('input', () => {
+      renderFontPickerList(fontSearchInput.value);
+    });
+
+    fontSearchInput?.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && fontPickerMenu) {
+        fontPickerMenu.hidden = true;
+        fontPickerBtn?.setAttribute('aria-expanded', 'false');
+        fontPickerBtn?.focus();
+      }
+    });
+
+    fontListEl?.addEventListener('click', (e) => {
+      const opt = e.target.closest('.font-picker-option');
+      if (!opt) return;
+      state.styleConfig.fontFamily = normalizeFontKey(opt.dataset.fontId);
+      if (fontPickerMenu) fontPickerMenu.hidden = true;
+      fontPickerBtn?.setAttribute('aria-expanded', 'false');
       applyEditorTypography();
       updateLivePreview();
       scheduleAutosave();
+    });
+
+    // Alineación de texto: bloque seleccionado (:::align ... :::) o alineación base del documento
+    alignBtns.forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        if (textarea.disabled) return;
+        const align = normalizeTextAlign(btn.dataset.align);
+        const hasSelection = textarea.selectionStart !== textarea.selectionEnd;
+        if (hasSelection) {
+          const selected = textarea.value.slice(textarea.selectionStart, textarea.selectionEnd);
+          if (selected.includes('\n')) {
+            insertFormatting(textarea, `\n:::${align}\n`, `\n:::\n`, '');
+          } else {
+            insertFormatting(textarea, `:::${align} `, ` :::`, '');
+          }
+          return;
+        }
+        state.styleConfig.textAlign = align;
+        applyEditorTypography();
+        updateLivePreview();
+        scheduleAutosave();
+      });
     });
 
     const updateBaseSize = (nextSize) => {
@@ -838,6 +1106,9 @@
       tags: composerTags.get(),
       template_id: templateSelect?.value || null,
       style_config: {
+        font_family: state.styleConfig.fontFamily,
+        font_size: state.styleConfig.fontSize,
+        text_align: state.styleConfig.textAlign,
         fontFamily: state.styleConfig.fontFamily,
         fontSize: state.styleConfig.fontSize,
       },
@@ -944,8 +1215,9 @@
       }
 
       state.styleConfig = {
-        fontFamily: restoredStyle?.fontFamily && FONT_FAMILIES[restoredStyle.fontFamily] ? restoredStyle.fontFamily : 'sans',
-        fontSize: clampFontSize(restoredStyle?.fontSize ?? 16),
+        fontFamily: normalizeFontKey(restoredStyle?.font_family || restoredStyle?.fontFamily),
+        fontSize: clampFontSize(restoredStyle?.font_size ?? restoredStyle?.fontSize ?? 16),
+        textAlign: normalizeTextAlign(restoredStyle?.text_align || restoredStyle?.textAlign),
       };
     } else {
       $('#editor-heading').textContent = 'Nuevo documento';
@@ -980,8 +1252,9 @@
       }
 
       state.styleConfig = {
-        fontFamily: restoredStyle?.fontFamily && FONT_FAMILIES[restoredStyle.fontFamily] ? restoredStyle.fontFamily : 'sans',
-        fontSize: clampFontSize(restoredStyle?.fontSize ?? 16),
+        fontFamily: normalizeFontKey(restoredStyle?.font_family || restoredStyle?.fontFamily),
+        fontSize: clampFontSize(restoredStyle?.font_size ?? restoredStyle?.fontSize ?? 16),
+        textAlign: normalizeTextAlign(restoredStyle?.text_align || restoredStyle?.textAlign),
       };
     }
 
@@ -1716,6 +1989,7 @@
     if (!res.ok && showFeedback && res.error) {
       showApiError(res.error, () => refreshFromApi(true));
     } else if (res.ok) {
+      state.apiErrorDismissed = false;
       hideApiError();
       if (showFeedback) UI.toast('Sincronizado con la API.', 'success');
     }

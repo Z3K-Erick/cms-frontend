@@ -5,6 +5,23 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Panel de Administración — {EG} DevBlog</title>
   <link rel="icon" type="image/svg+xml" href="assets/images/logo.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=IBM+Plex+Mono:ital,wght@0,400;0,500;0,600;1,400&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;1,400&family=Lora:ital,wght@0,400..700;1,400..700&family=Merriweather:ital,wght@0,400;0,700;1,400&family=Open+Sans:ital,wght@0,400..700;1,400..700&family=Outfit:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,400..700;1,400..700&family=Plus+Jakarta+Sans:ital,wght@0,400..700;1,400..700&family=Space+Grotesk:wght@400;500;600;700&family=Space+Mono:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('devblog_theme');
+        if (t === 'light' || t === 'dark' || t === 'blue') {
+          document.documentElement.setAttribute('data-theme', t);
+        } else {
+          document.documentElement.setAttribute('data-theme', 'blue');
+        }
+      } catch (e) {
+        document.documentElement.setAttribute('data-theme', 'blue');
+      }
+    })();
+  </script>
   <link rel="stylesheet" href="css/style.css">
   <link rel="stylesheet" href="css/blog.css">
   <link rel="stylesheet" href="css/dashboard.css">
@@ -67,6 +84,15 @@
       </nav>
 
       <div class="dash-sidebar-bottom">
+        <div class="theme-switcher-block">
+          <span class="theme-switcher-label">Tema</span>
+          <div class="theme-switcher" data-theme-switcher role="group" aria-label="Cambiar tema de color">
+            <button type="button" class="theme-btn is-active" data-theme-option="blue" title="Tema azul predeterminado" aria-pressed="true">Azul</button>
+            <button type="button" class="theme-btn" data-theme-option="light" title="Tema claro" aria-pressed="false">Claro</button>
+            <button type="button" class="theme-btn" data-theme-option="dark" title="Tema oscuro puro" aria-pressed="false">Oscuro</button>
+          </div>
+        </div>
+
         <div class="dash-user">
           <img src="assets/images/avatar.svg" alt="Foto de perfil de Erick" data-user-avatar>
           <div>
@@ -97,11 +123,21 @@
               <path d="M9 18l6-6-6-6"/>
             </svg>
           </button>
+          <a href="#dashboard" class="logo dash-topbar-logo" id="topbar-logo" aria-label="Ir al inicio del CMS" hidden>
+            <span class="logo-brace">{</span><span class="logo-letters">EG</span><span class="logo-brace">}</span>
+          </a>
           <div class="dash-crumbs">
             CMS &nbsp;/&nbsp; <strong id="dash-crumb">Dashboard</strong>
           </div>
         </div>
-        <button type="button" class="dash-session" id="api-connection-pill" title="Haz clic para verificar la conexión">Sincronizando...</button>
+        <div class="dash-topbar-right">
+          <div class="theme-switcher theme-switcher--compact" data-theme-switcher role="group" aria-label="Cambiar tema de color">
+            <button type="button" class="theme-btn is-active" data-theme-option="blue" title="Tema azul predeterminado" aria-pressed="true">Azul</button>
+            <button type="button" class="theme-btn" data-theme-option="light" title="Tema claro" aria-pressed="false">Claro</button>
+            <button type="button" class="theme-btn" data-theme-option="dark" title="Tema oscuro puro" aria-pressed="false">Oscuro</button>
+          </div>
+          <button type="button" class="dash-session" id="api-connection-pill" title="Haz clic para verificar la conexión">Sincronizando...</button>
+        </div>
       </header>
 
       <main class="dash-content">
@@ -125,7 +161,10 @@
         <!-- Banner de error de red / API con botón de reintento -->
         <div class="api-error-banner" id="api-error-banner" role="alert" hidden>
           <span id="api-error-text"></span>
-          <button type="button" class="btn btn-secondary btn-sm" id="api-retry-btn">Reintentar</button>
+          <div class="api-error-actions">
+            <button type="button" class="btn btn-secondary btn-sm" id="api-retry-btn">Reintentar</button>
+            <button type="button" class="api-error-dismiss" id="api-dismiss-btn" aria-label="Cerrar aviso de conexión" title="Cerrar aviso">×</button>
+          </div>
         </div>
 
         <!-- ==================================================================
@@ -290,17 +329,41 @@
                         </div>
                       </div>
                       <span class="tool-sep"></span>
-                      <select id="editor-font-family" class="tool-select" aria-label="Tipografía del documento" title="Tipografía del documento">
-                        <option value="sans">Sans moderna</option>
-                        <option value="serif">Editorial Serif</option>
-                        <option value="humanist">Humanista</option>
-                        <option value="mono">Técnica Mono</option>
-                      </select>
+                      <div class="font-picker-wrap" id="editor-font-picker">
+                        <button type="button" class="tool-btn font-picker-trigger" id="editor-font-picker-btn" aria-haspopup="listbox" aria-expanded="false" title="Tipografía del documento">
+                          <span id="editor-font-picker-label">Inter</span>
+                          <span class="font-picker-caret" aria-hidden="true">▾</span>
+                        </button>
+                        <div class="font-picker-menu" id="editor-font-picker-menu" hidden>
+                          <div class="font-picker-search-wrap">
+                            <input type="search" id="editor-font-search" class="font-picker-search" placeholder="Buscar (ej. Render, Mono, Lora)..." aria-label="Buscar tipografía" autocomplete="off">
+                          </div>
+                          <div class="font-picker-list" id="editor-font-list" role="listbox" aria-label="Catálogo de tipografías"></div>
+                        </div>
+                      </div>
                       <div class="tool-size-group" role="group" aria-label="Tamaño base del documento">
                         <button type="button" class="tool-btn" id="editor-font-dec" title="Reducir tamaño base">A-</button>
                         <input type="number" id="editor-font-size" class="tool-size-input" min="13" max="26" step="1" value="16" aria-label="Tamaño de letra base (px)">
                         <span class="tool-size-unit">px</span>
                         <button type="button" class="tool-btn" id="editor-font-inc" title="Aumentar tamaño base">A+</button>
+                      </div>
+                      <span class="tool-sep"></span>
+                      <div class="tool-align-group" role="group" aria-label="Alineación de texto">
+                        <button type="button" class="tool-btn tool-btn--icon is-active" data-align="left" title="Alinear a la izquierda" aria-label="Alinear a la izquierda" aria-pressed="true">
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                            <line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="15" y2="12"/><line x1="3" y1="18" x2="18" y2="18"/>
+                          </svg>
+                        </button>
+                        <button type="button" class="tool-btn tool-btn--icon" data-align="center" title="Centrar texto" aria-label="Centrar texto" aria-pressed="false">
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                            <line x1="3" y1="6" x2="21" y2="6"/><line x1="6" y1="12" x2="18" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/>
+                          </svg>
+                        </button>
+                        <button type="button" class="tool-btn tool-btn--icon" data-align="right" title="Alinear a la derecha" aria-label="Alinear a la derecha" aria-pressed="false">
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                            <line x1="3" y1="6" x2="21" y2="6"/><line x1="9" y1="12" x2="21" y2="12"/><line x1="6" y1="18" x2="21" y2="18"/>
+                          </svg>
+                        </button>
                       </div>
                       <span class="tool-sep"></span>
                       <button type="button" class="tool-btn tool-btn--image" data-tool="image" title="Insertar imagen en la posición del cursor">
